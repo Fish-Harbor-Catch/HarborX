@@ -1,7 +1,8 @@
 import "dotenv/config";
-import { readFileSync, mkdirSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
+import { migrate } from "./migrations.js";
 import { PGlite } from "@electric-sql/pglite";
 export async function createDatabase({
   url = process.env.DATABASE_URL,
@@ -48,11 +49,11 @@ export async function createDatabase({
       close: () => pglite.close(),
     };
   }
-  const schema = readFileSync(new URL("./schema.sql", import.meta.url), "utf8");
-  for (const statement of schema
-    .split(";")
-    .map((x) => x.trim())
-    .filter(Boolean))
-    await db.query(statement);
-  return db;
+  try {
+    await migrate(db);
+    return db;
+  } catch (error) {
+    await db.close();
+    throw error;
+  }
 }
