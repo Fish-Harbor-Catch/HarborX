@@ -23,7 +23,9 @@
     "docker:dev": "docker compose -f compose.dev.yaml up --build",
     "docker:dev:down": "docker compose -f compose.dev.yaml down",
     "docker:admin": "docker compose exec app npm run create-admin",
-    "docker:seed": "docker compose exec app npm run seed"
+    "docker:seed": "docker compose exec app npm run seed",
+    "db:migrate": "npm run db:migrate -w backend",
+    "test:postgres": "npm run test:postgres -w backend"
   },
   "devDependencies": {
     "concurrently": "^10.0.6",

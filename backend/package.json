@@ -8,7 +8,9 @@
     "start": "node --env-file-if-exists=.env src/server.js",
     "seed": "node --env-file-if-exists=.env scripts/seed.js",
     "create-admin": "node --env-file-if-exists=.env scripts/create-admin.js",
-    "test": "node --test"
+    "test": "node --import ./tests/helpers/test-env.js --test tests/*.test.js",
+    "db:migrate": "node --env-file-if-exists=.env scripts/migrate.js",
+    "test:postgres": "node --import ./tests/helpers/test-env.js --test tests/postgres/*.test.js"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.5.15",
