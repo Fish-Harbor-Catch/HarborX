@@ -467,3 +467,26 @@ test("malformed input, forbidden origins, logout and report access", async () =>
   await a.post("/api/auth/logout").send({});
   assert.equal((await a.get("/api/auth/me")).status, 401);
 });
+
+test("only the owning seller can edit a catch, and only while it is pending", async () => {
+  const l = await freshLot();
+  const url = `/api/lots/${l.id}`;
+
+  const edited = await seller.patch(url).send({ ...catchData(), weight: 120 });
+  assert.equal(edited.status, 200, JSON.stringify(edited.body));
+  assert.equal(Number(edited.body.lot.weight), 120);
+
+  const otherSeller = request.agent(app);
+  const registered = await otherSeller.post("/api/auth/register").send({
+    name: "Other Seller",
+    email: "other-seller@example.test",
+    password: "test-only-password-123",
+    role: "seller",
+  });
+  assert.equal(registered.status, 201, JSON.stringify(registered.body));
+  assert.equal((await otherSeller.patch(url).send(catchData())).status, 403);
+  assert.equal((await buyer.patch(url).send(catchData())).status, 403);
+
+  assert.equal((await admin.post(`${url}/publish`).send({})).status, 200);
+  assert.equal((await seller.patch(url).send(catchData())).status, 409);
+});
