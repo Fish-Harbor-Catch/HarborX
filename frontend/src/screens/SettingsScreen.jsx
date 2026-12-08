@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import { UserRound, ShieldCheck, Check } from "lucide-react";
 import {
   PageHeader,
@@ -17,6 +17,37 @@ import { LanguageSwitcher, useLanguage } from "../i18n.jsx";
  */
 export function SettingsScreen({ user, onUser, run, busy = false }) {
   const { lang, t } = useLanguage();
+  const [showPasswords, setShowPasswords] = useState(false);
+  const [passwordError, setPasswordError] = useState("");
+  const [passwordSuccess, setPasswordSuccess] = useState(false);
+  const handlePassword = async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const data = new FormData(form);
+    const current = data.get("current_password");
+    const next = data.get("new_password");
+    setPasswordError("");
+    setPasswordSuccess(false);
+    if (next.length < 12 || next.length > 128) {
+      setPasswordError(t("password_length_error", "Use 12 to 128 characters."));
+      return;
+    }
+    if (next !== data.get("confirm_password")) {
+      setPasswordError(t("password_mismatch", "New passwords do not match."));
+      return;
+    }
+    if (next === current) {
+      setPasswordError(t("password_same", "Choose a different password."));
+      return;
+    }
+    try {
+      await api("/auth/password", { method: "PATCH", body: { current_password: current, new_password: next } });
+      form.reset();
+      setPasswordSuccess(true);
+    } catch (error) {
+      setPasswordError(error.status === 403 ? t("password_wrong", "Current password is incorrect.") : t("password_failed", "Could not change password. Please try again."));
+    }
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -35,7 +66,9 @@ export function SettingsScreen({ user, onUser, run, busy = false }) {
   };
 
   const effectiveRole = user?.role || "seller";
-  const roleLabel = lang !== "en" ? t(`role_${effectiveRole}`, ROLES_LABEL[effectiveRole]) : (ROLES_LABEL[effectiveRole] || effectiveRole);
+  const roleLabel = user?.role === "admin" && user?.auction_operator
+    ? t("role_auction_officer", "Harbor Auction Officer")
+    : t(`role_${effectiveRole}`, ROLES_LABEL[effectiveRole] || effectiveRole);
 
   const rulesData = [
     [
@@ -93,9 +126,10 @@ export function SettingsScreen({ user, onUser, run, busy = false }) {
               <strong>{user?.name}</strong>
               <small>
                 {roleLabel} ·{" "}
-                {user?.verified
-                  ? t("settings_verified", "Verified")
-                  : t("settings_unverified", "Awaiting verification")}
+                {t(
+                  `status_${user?.verification_status || (user?.verified ? "verified" : "pending")}`,
+                  user?.verification_status || (user?.verified ? "Verified" : "Awaiting verification"),
+                )}
               </small>
             </div>
           </div>
@@ -155,6 +189,16 @@ export function SettingsScreen({ user, onUser, run, busy = false }) {
           </Button>
         </form>
 
+        <form className="panel form-panel" onSubmit={handlePassword}>
+          <CardHeader><div><h2>{t("password_heading", "Change password")}</h2><p>{t("password_help", "Other sessions will be signed out.")}</p></div></CardHeader>
+          <label>{t("password_current", "Current password")}<input name="current_password" type={showPasswords ? "text" : "password"} autoComplete="current-password" required maxLength={128} /></label>
+          <label>{t("password_new", "New password")}<input name="new_password" type={showPasswords ? "text" : "password"} autoComplete="new-password" required maxLength={128} /></label>
+          <label>{t("password_confirm", "Confirm new password")}<input name="confirm_password" type={showPasswords ? "text" : "password"} autoComplete="new-password" required maxLength={128} /></label>
+          <button type="button" className="btn secondary" onClick={() => setShowPasswords(!showPasswords)}>{showPasswords ? t("password_hide", "Hide passwords") : t("password_show", "Show passwords")}</button>
+          {passwordError && <p role="alert">{passwordError}</p>}
+          {passwordSuccess && <p role="status">{t("password_success", "Password changed.")}</p>}
+          <Button type="submit" variant="primary" disabled={busy}>{t("password_heading", "Change password")}</Button>
+        </form>
         <section className="panel rules-panel">
           <CardHeader>
             <div>

@@ -33,9 +33,10 @@ export async function seedDemo(db) {
       [buyer2, "Southern Seafood", "buyer2@harborx.demo", "buyer", ""],
     ])
       await c.query(
-        "INSERT INTO users(id,name,email,password_hash,role,boat_name,phone,verified) VALUES($1,$2,$3,$4,$5,$6,$7,TRUE)",
+        "INSERT INTO users(id,name,email,password_hash,role,boat_name,phone,verified,verification_status) VALUES($1,$2,$3,$4,$5,$6,$7,TRUE,'verified')",
         [id, name, email, password, role, boat, "+94 77 123 4567"],
       );
+    await c.query("UPDATE users SET auction_operator=TRUE WHERE id=$1", [admin]);
     const items = [
       [
         "Yellowfin Tuna",
