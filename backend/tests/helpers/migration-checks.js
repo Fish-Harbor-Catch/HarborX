@@ -23,6 +23,9 @@ export function migrationChecks(makeRaw, kind) {
       assert.deepEqual((await Promise.all([migrate(db), migrate(db)])).flat(), [
         "001_initial_schema.sql",
         "002_add_rejected_status.sql",
+        "003_buyer_verification.sql",
+        "004_auction_operator_permissions.sql",
+        "005_auth_sessions.sql",
       ]);
       await db.query(
         "INSERT INTO users(id,name,email,password_hash,role) VALUES ('00000000-0000-0000-0000-000000000001','Test','test@example.invalid','test','buyer')",
@@ -30,7 +33,7 @@ export function migrationChecks(makeRaw, kind) {
       await Promise.all([migrate(db), migrate(db)]);
       assert.equal(
         (await db.query("SELECT * FROM schema_migrations")).rows.length,
-        2,
+        5,
       );
       assert.equal((await db.query("SELECT * FROM users")).rows.length, 1);
     } finally {
@@ -47,10 +50,17 @@ export function migrationChecks(makeRaw, kind) {
       assert.deepEqual(await migrate(db), [
         "001_initial_schema.sql",
         "002_add_rejected_status.sql",
+        "003_buyer_verification.sql",
+        "004_auction_operator_permissions.sql",
+        "005_auth_sessions.sql",
       ]);
       assert.equal(
         (await db.query("SELECT name FROM users")).rows[0].name,
         "Keep",
+      );
+      assert.equal(
+        (await db.query("SELECT verification_status FROM users")).rows[0].verification_status,
+        "pending",
       );
     } finally {
       await db.close();

@@ -159,11 +159,13 @@ export function createApp(
     } catch {
       throw new HttpError(401, "Your session expired. Please log in again.");
     }
+    fail(typeof payload.sub !== "string" || !uuid.safeParse(payload.sub).success || typeof payload.sid !== "string" || !uuid.safeParse(payload.sid).success, 401, "Your session expired. Please log in again.");
     const {
       rows: [u],
-    } = await db.query("SELECT * FROM users WHERE id=$1", [payload.sub]);
+    } = await db.query("SELECT u.* FROM users u JOIN auth_sessions s ON s.user_id=u.id WHERE u.id=$1 AND s.id=$2 AND s.expires_at > NOW()", [payload.sub, payload.sid]);
     fail(!u || !u.active, 401, "This account is unavailable.");
     req.user = publicUser(u);
+    req.sessionId = payload.sid;
     next();
   });
   const roles =
@@ -172,10 +174,14 @@ export function createApp(
       allowed.includes(req.user.role)
         ? next()
         : next(new HttpError(403, "Your role cannot perform this action."));
-  const setSession = (res, user) =>
+  const auctionOperator = (req, res, next) =>
+    req.user.role === "admin" && req.user.auction_operator
+      ? next()
+      : next(new HttpError(403, "Auction officer permission required."));
+  const setSession = (res, user, sid) =>
     res.cookie(
       "harborx_session",
-      jwt.sign({ sub: user.id }, secret, {
+      jwt.sign({ sub: user.id, sid }, secret, {
         algorithm: "HS256",
         expiresIn: "12h",
       }),
@@ -187,6 +193,11 @@ export function createApp(
         path: "/",
       },
     );
+  const createSession = async (client, userId) => {
+    const sid = randomUUID();
+    await client.query("INSERT INTO auth_sessions(id,user_id,expires_at) VALUES($1,$2,$3)", [sid, userId, new Date(Date.now() + 12 * 3600000).toISOString()]);
+    return sid;
+  };
   const audit = (c, lot, actor, action, detail) =>
     c.query(
       "INSERT INTO audit_events(id,lot_id,actor_id,action,detail) VALUES($1,$2,$3,$4,$5)",
@@ -257,7 +268,7 @@ export function createApp(
       const {
         rows: [u],
       } = await db.query(
-        "INSERT INTO users(id,name,email,password_hash,role,phone,boat_name,verified) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *",
+       "INSERT INTO users(id,name,email,password_hash,role,phone,boat_name,verified,verification_status) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *",
         [
           randomUUID(),
           data.name,
@@ -267,9 +278,11 @@ export function createApp(
           data.phone,
           data.boat_name,
           data.role === "seller",
+          data.role === "seller" ? "verified" : "pending",
         ],
       );
-      setSession(res, u);
+      const sid = await createSession(db, u.id);
+      setSession(res, u, sid);
       res.status(201).json({ user: publicUser(u) });
     }),
   );
@@ -283,19 +296,17 @@ export function createApp(
           password: z.string().max(128),
         })
         .parse(req.body);
-      const {
-        rows: [u],
-      } = await db.query("SELECT * FROM users WHERE email=$1", [email]);
-      fail(
-        !u || !u.active || !checkPassword(password, u.password_hash),
-        401,
-        "Incorrect email or password.",
-      );
-      setSession(res, u);
+      const { u, sid } = await db.transaction(async (c) => {
+        const { rows: [u] } = await c.query("SELECT * FROM users WHERE email=$1 FOR UPDATE", [email]);
+        fail(!u || !u.active || !checkPassword(password, u.password_hash), 401, "Incorrect email or password.");
+        return { u, sid: await createSession(c, u.id) };
+      });
+      setSession(res, u, sid);
       res.json({ user: publicUser(u) });
     }),
   );
-  app.post("/api/auth/logout", (req, res) => {
+  app.post("/api/auth/logout", session, route(async (req, res) => {
+    await db.query("DELETE FROM auth_sessions WHERE id=$1 AND user_id=$2", [req.sessionId, req.user.id]);
     res.clearCookie("harborx_session", {
       path: "/",
       httpOnly: true,
@@ -303,7 +314,25 @@ export function createApp(
       secure: secureCookie,
     });
     res.json({ ok: true });
-  });
+  }));
+  app.patch("/api/auth/password", authLimit, session, route(async (req, res) => {
+    const { current_password, new_password } = z.object({
+      current_password: z.string().max(128),
+      new_password: z.string().min(12).max(128),
+    }).strict().parse(req.body);
+    const sid = await db.transaction(async (c) => {
+      const { rows: [u] } = await c.query("SELECT * FROM users WHERE id=$1 FOR UPDATE", [req.user.id]);
+      const { rows: [activeSession] } = await c.query("SELECT id FROM auth_sessions WHERE id=$1 AND user_id=$2 AND expires_at > NOW()", [req.sessionId, req.user.id]);
+      fail(!u || !u.active || !activeSession, 401, "Your session expired. Please log in again.");
+      fail(!checkPassword(current_password, u.password_hash), 403, "Current password is incorrect.");
+      fail(checkPassword(new_password, u.password_hash), 400, "New password must be different.");
+      await c.query("UPDATE users SET password_hash=$1 WHERE id=$2", [hashPassword(new_password), u.id]);
+      await c.query("DELETE FROM auth_sessions WHERE user_id=$1", [u.id]);
+      return createSession(c, u.id);
+    });
+    setSession(res, req.user, sid);
+    res.json({ ok: true });
+  }));
   app.get("/api/auth/me", session, (req, res) => res.json({ user: req.user }));
   app.patch(
     "/api/auth/profile",
@@ -472,11 +501,11 @@ export function createApp(
     session,
     roles("buyer"),
     route(async (req, res) => {
-      fail(
-        !req.user.verified,
-        403,
-        "The auction manager must verify your buyer account before you can bid.",
-      );
+     fail(
+  req.user.verification_status !== "verified",
+  403,
+  "The auction manager must verify your buyer account before you can bid.",
+        );
       const { amount, request_key } = z
         .object({ amount: money, request_key: uuid })
         .parse(req.body);
@@ -549,7 +578,7 @@ export function createApp(
   app.post(
     "/api/lots/:id/publish",
     session,
-    roles("admin"),
+    auctionOperator,
     route(async (req, res) => {
       await db.transaction(async (c) => {
         const l = await getLot(c, req.params.id, true);
@@ -573,7 +602,7 @@ export function createApp(
   app.post(
     "/api/lots/:id/reject",
     session,
-    roles("admin"),
+    auctionOperator,
     route(async (req, res) => {
       const { reason } = z
         .object({ reason: z.string().trim().min(5).max(500) })
@@ -597,7 +626,7 @@ export function createApp(
   app.post(
     "/api/lots/:id/start-round",
     session,
-    roles("admin"),
+    auctionOperator,
     route(async (req, res) => {
       const { minutes } = z
         .object({
@@ -639,7 +668,7 @@ export function createApp(
   app.post(
     "/api/lots/:id/end-round",
     session,
-    roles("admin"),
+    auctionOperator,
     route(async (req, res) => {
       await db.transaction(async (c) => {
         const l = await getLot(c, req.params.id, true);
@@ -661,7 +690,7 @@ export function createApp(
   app.post(
     "/api/lots/:id/arrival",
     session,
-    roles("admin"),
+    auctionOperator,
     route(async (req, res) => {
       const { actual_weight } = z
         .object({ actual_weight: money.max(50000) })
@@ -703,7 +732,7 @@ export function createApp(
   app.post(
     "/api/lots/:id/close",
     session,
-    roles("admin"),
+    auctionOperator,
     route(async (req, res) => {
       await db.transaction(async (c) => {
         const l = await getLot(c, req.params.id, true);
@@ -782,6 +811,7 @@ export function createApp(
             403,
             "Sellers may only withdraw their own pending catches. Ask the manager to cancel a published lot.",
           );
+        else fail(!req.user.auction_operator, 403, "Auction officer permission required.");
         await c.query(
           "UPDATE lots SET status='cancelled',cancel_reason=$1,round_ends_at=NULL WHERE id=$2",
           [reason, l.id],
@@ -865,54 +895,97 @@ export function createApp(
     roles("admin"),
     route(async (req, res) => {
       const { rows } = await db.query(
-        "SELECT id,name,email,phone,role,verified,active,boat_name,created_at FROM users ORDER BY created_at DESC",
+        "SELECT id,name,email,phone,role,auction_operator,verified,verification_status,active,boat_name,created_at FROM users ORDER BY created_at DESC",
       );
       res.json({ users: rows });
     }),
   );
   app.patch(
-    "/api/users/:id",
-    session,
-    roles("admin"),
-    route(async (req, res) => {
-      const id = uuid.parse(req.params.id);
-      const d = z
-        .object({
-          verified: z.boolean().optional(),
-          active: z.boolean().optional(),
-        })
-        .refine((v) => v.verified !== undefined || v.active !== undefined)
-        .parse(req.body);
-      fail(
-        id === req.user.id,
-        409,
-        "You cannot change your own account status.",
+  "/api/users/:id",
+  session,
+  roles("admin"),
+  route(async (req, res) => {
+    const id = uuid.parse(req.params.id);
+
+    const d = z
+      .object({
+        verified: z.boolean().optional(),
+        verification_status: z
+          .enum(["pending", "verified", "rejected"])
+          .optional(),
+        active: z.boolean().optional(),
+      })
+      .strict()
+      .refine(
+        (v) =>
+          v.verified !== undefined ||
+          v.verification_status !== undefined ||
+          v.active !== undefined,
+      )
+      .refine(
+        (v) =>
+          v.verified === undefined ||
+          v.verification_status === undefined,
+        "Provide only one verification field.",
+      )
+      .parse(req.body);
+
+    fail(
+      id === req.user.id,
+      409,
+      "You cannot change your own account status.",
+    );
+
+    await db.transaction(async (c) => {
+      const {
+        rows: [u],
+      } = await c.query(
+        "SELECT * FROM users WHERE id=$1 FOR UPDATE",
+        [id],
       );
-      await db.transaction(async (c) => {
-        const {
-          rows: [u],
-        } = await c.query("SELECT * FROM users WHERE id=$1 FOR UPDATE", [id]);
-        fail(!u, 404, "User not found.");
-        fail(
-          u.role === "admin",
-          403,
-          "Admin accounts are managed through the provisioning script.",
-        );
-        await c.query("UPDATE users SET verified=$1,active=$2 WHERE id=$3", [
-          d.verified ?? u.verified,
-          d.active ?? u.active,
-          id,
-        ]);
-        await audit(
-          c,
-          null,
-          req.user.id,
-          "User updated",
-          `${u.email}: verified=${d.verified ?? u.verified}, active=${d.active ?? u.active}`,
-        );
-      });
-      res.json({ ok: true });
-    }),
+
+      fail(!u, 404, "User not found.");
+
+      fail(
+        u.role === "admin",
+        403,
+        "Admin accounts are managed through the provisioning script.",
+      );
+
+      fail(
+        u.role !== "buyer" &&
+          (d.verification_status !== undefined ||
+            d.verified !== undefined),
+        400,
+        "Only buyer verification can be changed.",
+      );
+
+      const status =
+        d.verification_status ??
+        (d.verified === undefined
+          ? u.verification_status
+          : d.verified
+            ? "verified"
+            : "pending");
+
+      const active = d.active ?? u.active;
+
+      await c.query(
+        "UPDATE users SET verified=$1,verification_status=$2,active=$3 WHERE id=$4",
+        [status === "verified", status, active, id],
+      );
+
+      await audit(
+        c,
+        null,
+        req.user.id,
+        "User updated",
+        `${u.email}: verification ${u.verification_status} -> ${status}; active ${u.active} -> ${active}`,
+      );
+    });
+
+    res.json({ ok: true });
+  }),
   );
   app.get(
     "/api/activity",

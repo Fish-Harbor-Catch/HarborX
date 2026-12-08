@@ -42,7 +42,9 @@ export function Sidebar({
   const { lang, t } = useLanguage();
   const effectiveRole = role || user?.role || "seller";
   const primaryKeys = ROLE_NAV_ITEMS[effectiveRole] || ROLE_NAV_ITEMS.seller;
-  const roleTitle = lang !== "en" ? t(`role_${effectiveRole}`, ROLES_LABEL[effectiveRole]) : (ROLES_LABEL[effectiveRole] || effectiveRole);
+  const roleTitle = user?.role === "admin" && user?.auction_operator
+    ? t("role_auction_officer", "Harbor Auction Officer")
+    : t(`role_${effectiveRole}`, ROLES_LABEL[effectiveRole] || effectiveRole);
   const userInitials = user?.name ? initials(user.name) : "HX";
 
   // Close drawer on Escape key for keyboard accessibility
