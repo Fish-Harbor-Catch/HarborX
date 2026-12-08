@@ -633,3 +633,59 @@ test("invalid catch details are rejected", async () => {
     assert.equal(r.status, 400, JSON.stringify(invalid));
   }
 });
+test("only verified buyers can bid", async () => {
+  const l = await liveLot();
+  const url = `/api/lots/${l.id}/bids`;
+  const bid = () => ({ amount: 1000, request_key: randomUUID() });
+  assert.equal((await seller.post(url).send(bid())).status, 403);
+  assert.equal((await admin.post(url).send(bid())).status, 403);
+
+  const newBuyer = request.agent(app);
+  const registered = await newBuyer.post("/api/auth/register").send({
+    name: "New Buyer",
+    email: "new-buyer@example.test",
+    password: "test-only-password-123",
+    role: "buyer",
+  });
+  assert.equal(registered.status, 201, JSON.stringify(registered.body));
+  assert.equal((await newBuyer.post(url).send(bid())).status, 403);
+});
+test("highest bidder across three rounds wins and the result is stored", async () => {
+  const l = await liveLot();
+  const url = `/api/lots/${l.id}`;
+  const place = async (agent, amount) =>
+    (
+      await agent
+        .post(`${url}/bids`)
+        .send({ amount, request_key: randomUUID() })
+    ).status;
+  const endRound = async () =>
+    assert.equal((await admin.post(`${url}/end-round`).send({})).status, 200);
+  const startRound = async () =>
+    assert.equal(
+      (await admin.post(`${url}/start-round`).send({ minutes: 5 })).status,
+      200,
+    );
+
+  assert.equal(await place(buyer, 1000), 201);
+  await endRound();
+  assert.equal(await place(buyer2, 1050), 409);
+  await startRound();
+  assert.equal(await place(buyer2, 1050), 201);
+  await endRound();
+  await startRound();
+  assert.equal(await place(buyer, 1100), 201);
+  await endRound();
+
+  await admin.post(`${url}/arrival`).send({ actual_weight: 100 });
+  assert.equal((await admin.post(`${url}/close`).send({})).status, 200);
+
+  const { lot, bids } = (await admin.get(url)).body;
+  const me = (await buyer.get("/api/auth/me")).body.user;
+  assert.equal(lot.status, "closed");
+  assert.equal(lot.winner_id, me.id);
+  assert.equal(Number(lot.highest_bid), 1100);
+  assert.equal(Number(lot.final_price), 110000);
+  assert.deepEqual(bids.map((b) => b.round).sort(), [1, 2, 3]);
+  assert.equal(await place(buyer2, 2000), 409);
+});
