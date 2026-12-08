@@ -3,6 +3,7 @@ import { mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
 import { migrate } from "./migrations.js";
+import { postgresPoolConfig } from "./deployment-config.js";
 import { PGlite } from "@electric-sql/pglite";
 export async function createDatabase({
   url = process.env.DATABASE_URL,
@@ -10,7 +11,7 @@ export async function createDatabase({
 } = {}) {
   let db;
   if (url) {
-    const pool = new pg.Pool({ connectionString: url, max: 10 });
+    const pool = new pg.Pool(postgresPoolConfig(url));
     // Without this listener, a dropped idle connection (e.g. a database restart)
     // is an unhandled "error" event and stops the API process.
     pool.on("error", (error) =>

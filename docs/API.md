@@ -10,7 +10,9 @@ Error shape: `{ "error": "A readable explanation" }`. Common status codes: 400 i
 
 | Method | Path | Access | Body / result |
 | --- | --- | --- | --- |
-| GET | `/health` | Public | Service/database status, demo flag, commission rate |
+| GET | `/health` | Public | Service/database status, demo flag, commission rate (unthrottled) |
+| GET | `/health/live` | Public | Database-independent liveness; 200 |
+| GET | `/health/ready` | Public | Database readiness; 200 or 503 within two seconds |
 | POST | `/auth/register` | Public | `name, email, password, role, phone?, boat_name?`; role must be `seller` or `buyer`, password 12–128 characters. New buyers start with `verification_status: "pending"`; sellers are verified. |
 | POST | `/auth/login` | Public | `email, password`; returns public user and session cookie |
 | POST | `/auth/logout` | Signed in | Revokes the current session and clears its cookie |

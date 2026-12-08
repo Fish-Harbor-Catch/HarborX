@@ -53,6 +53,8 @@ npm run docker:up
 
 ### Step 3: Access the Application
 - **Web UI & API:** Open [http://localhost:5000](http://localhost:5000)
+- **Container Readiness Check:** [http://localhost:5000/api/health/ready](http://localhost:5000/api/health/ready)
+- **Liveness Check:** [http://localhost:5000/api/health/live](http://localhost:5000/api/health/live)
 - **API Health Check:** [http://localhost:5000/api/health](http://localhost:5000/api/health)
 
 ### Step 4: Create Initial Admin Account
@@ -157,3 +159,5 @@ docker build -f Dockerfile -t harborx-app .
   ```bash
   cat backup.sql | docker compose exec -T database psql -U harborx harborx
   ```
+
+For Azure runtime secrets, verified PostgreSQL TLS, bounded ingress trust and platform probes, see [Azure Staging Configuration](AZURE-STAGING.md).

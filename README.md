@@ -49,6 +49,7 @@ npm run dev
 
 ## Documentation
 
+- [Azure Staging Configuration](docs/AZURE-STAGING.md)
 - [Database Migrations, PostgreSQL Tests & CI](docs/DATABASE.md)
 - [Docker & Containerization Guide](docs/DOCKER.md)
 - [Backend API Specification](docs/API.md)
