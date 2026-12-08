@@ -38,7 +38,8 @@ Dockerfiles already copy `backend/src`, including SQL migration files.
 `backend/src/migrations/001_initial_schema.sql` is the immutable initial schema.
 `backend/src/schema.sql` remains its legacy reference snapshot; runtime now uses
 the migration files. Add future SQL as `002_description.sql`, `003_description.sql`,
-etc. Use unique three-digit versions in increasing order. Never edit applied
+etc. With migrations 001 through 005 present, use `006_description.sql` for the
+next migration. Use unique three-digit versions in increasing order. Never edit applied
 files, insert migrations before applied versions, or delete history rows.
 The runner rejects missing, reordered or checksum-altered applied files.
 

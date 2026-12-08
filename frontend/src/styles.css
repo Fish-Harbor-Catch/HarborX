@@ -390,6 +390,7 @@ label > small {
 }
 .badge.overdue,
 .badge.cancelled,
+.badge.rejected,
 .badge.outbid {
   background: #fce9e8;
   color: #c25f59;

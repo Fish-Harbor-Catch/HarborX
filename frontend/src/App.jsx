@@ -1441,11 +1441,17 @@ function LotModal({ id, user, close, run, busy, onEdit, toast, online }) {
                 )}
                 {l.cancel_reason && (
                   <div className="alert warning">
-                    {t(
-                      "lot_modal_cancellation_reason",
-                      "Cancellation reason: {reason}",
-                      { reason: l.cancel_reason },
-                    )}
+                    {l.status === "rejected"
+                      ? t(
+                          "lot_modal_rejection_reason",
+                          "Rejection reason: {reason}",
+                          { reason: l.cancel_reason },
+                        )
+                      : t(
+                          "lot_modal_cancellation_reason",
+                          "Cancellation reason: {reason}",
+                          { reason: l.cancel_reason },
+                        )}
                   </div>
                 )}
                 {owner && l.status === "pending" && (
@@ -1461,8 +1467,24 @@ function LotModal({ id, user, close, run, busy, onEdit, toast, online }) {
                     </button>
                   </div>
                 )}
-                {admin && user.auction_operator &&
-                  !["closed", "unsold", "cancelled"].includes(l.status) && (
+                {admin &&
+  user.auction_operator &&
+  !["closed", "unsold", "cancelled", "rejected"].includes(l.status) && (
+                      <div className="manager-actions">
+                          <button
+                          className="btn danger-outline"
+                           disabled={busy}
+                            onClick={() => setAction("reject")}
+                                  >
+                             <X size={16} />
+                               {t("action_reject_catch", "Reject catch")}
+                              </button>
+                                </div>
+                                 )}
+
+                  {admin &&
+                    user.auction_operator &&
+                     !["closed", "unsold", "cancelled", "rejected"].includes(l.status) && (
                     <section className="manager-panel">
                       <div className="section-heading">
                         <div>
@@ -1560,13 +1582,24 @@ function LotModal({ id, user, close, run, busy, onEdit, toast, online }) {
                             {t("action_finalize_auction", "Finalize auction")}
                           </button>
                         )}
-                        <button
-                          className="btn danger-outline"
-                          disabled={busy}
-                          onClick={() => setAction("cancel")}
-                        >
-                          {t("action_cancel_lot", "Cancel lot")}
-                        </button>
+                        {l.status === "pending" ? (
+                          <button
+                            className="btn danger-outline"
+                            disabled={busy}
+                            onClick={() => setAction("reject")}
+                          >
+                            <X size={16} />
+                            {t("action_reject_catch", "Reject catch")}
+                          </button>
+                        ) : (
+                          <button
+                            className="btn danger-outline"
+                            disabled={busy}
+                            onClick={() => setAction("cancel")}
+                          >
+                            {t("action_cancel_lot", "Cancel lot")}
+                          </button>
+                        )}
                       </div>
                       {active && (
                         <p className="muted small-text">
@@ -1762,7 +1795,7 @@ function LotModal({ id, user, close, run, busy, onEdit, toast, online }) {
                   const body =
                     action === "arrival"
                       ? { actual_weight: Number(weight) }
-                      : action === "cancel"
+                      : action === "cancel" || action === "reject"
                         ? { reason }
                         : {};
                   await mutate(
@@ -1772,6 +1805,8 @@ function LotModal({ id, user, close, run, busy, onEdit, toast, online }) {
                       ? "Arrival and weight verified."
                       : action === "cancel"
                         ? "Lot cancelled."
+                        : action === "reject"
+                          ? "Catch rejected."
                         : action === "close"
                           ? "Auction finalized."
                           : "Round ended.",
@@ -1787,6 +1822,10 @@ function LotModal({ id, user, close, run, busy, onEdit, toast, online }) {
                           "Confirm catch arrival",
                         ),
                         cancel: t("lot_modal_action_cancel", "Cancel this lot"),
+                        reject: t(
+                          "lot_modal_action_reject",
+                          "Reject this catch",
+                        ),
                         "end-round": t(
                           "lot_modal_action_end_round",
                           "End the current round?",
@@ -1848,6 +1887,21 @@ function LotModal({ id, user, close, run, busy, onEdit, toast, online }) {
                     />
                   </label>
                 )}
+                {action === "reject" && (
+                  <label>
+                    {t(
+                      "lot_modal_reject_reason_label",
+                      "Reason for rejection",
+                    )}
+                    <textarea
+                      required
+                      minLength={5}
+                      maxLength={500}
+                      value={reason}
+                      onChange={(e) => setReason(e.target.value)}
+                    />
+                  </label>
+                )}
                 {action === "close" && (
                   <p>
                     {l.highest_bid
@@ -1877,7 +1931,7 @@ function LotModal({ id, user, close, run, busy, onEdit, toast, online }) {
                   </p>
                 )}
                 <button
-                  className={`btn ${action === "cancel" ? "danger-solid" : "primary"}`}
+                  className={`btn ${["cancel", "reject"].includes(action) ? "danger-solid" : "primary"}`}
                   disabled={busy}
                 >
                   {busy

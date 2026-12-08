@@ -2,7 +2,7 @@
 
 Base path: `/api`. Requests and responses use JSON except CSV export. Login sets an HttpOnly session cookie. Browser calls use credentials; do not store JWTs in localStorage.
 
-Auction officer is a separate permission on an active Admin account. Migration 003 grants it to no existing account. A database operator can assign or transfer the single designation using `node backend/scripts/set-auction-operator.js <active-admin-email>` with the intended database configured; the change is audited. The user-management API cannot grant it. The seeded demo Admin is the designated officer.
+Auction officer is a separate permission on an active Admin account. Migration 004 grants it to no existing account. A database operator can assign or transfer the single designation using `node backend/scripts/set-auction-operator.js <active-admin-email>` with the intended database configured; the change is audited. The user-management API cannot grant it. The seeded demo Admin is the designated officer.
 
 Error shape: `{ "error": "A readable explanation" }`. Common status codes: 400 invalid input, 401 missing/expired session, 403 role or verification restriction, 404 missing record, 409 workflow conflict or bid no longer meeting the minimum.
 
@@ -18,7 +18,7 @@ Error shape: `{ "error": "A readable explanation" }`. Common status codes: 400 i
 | PATCH | `/auth/profile` | Signed in | `name, phone, boat_name` |
 | PATCH | `/auth/password` | Signed in | `current_password`, `new_password` (12–128 characters and different from the current password). Revokes all existing sessions and issues a replacement cookie for the current browser. |
 
-Session IDs are checked against server-side records and expire after 12 hours. Migration 004 invalidates legacy cookies without a session ID; users must sign in again. Logout revokes its session, password changes revoke all prior sessions, and disabled accounts cannot use existing sessions. Cookies are HttpOnly, SameSite=Lax and Secure in production unless explicitly disabled for local testing. State-changing requests reject untrusted browser origins, and authentication and password changes are rate limited. Requests without an Origin header are permitted for non-browser clients.
+Session IDs are checked against server-side records and expire after 12 hours. Migration 005 invalidates legacy cookies without a session ID; users must sign in again. Logout revokes its session, password changes revoke all prior sessions, and disabled accounts cannot use existing sessions. Cookies are HttpOnly, SameSite=Lax and Secure in production unless explicitly disabled for local testing. State-changing requests reject untrusted browser origins, and authentication and password changes are rate limited. Requests without an Origin header are permitted for non-browser clients.
 
 ## Catches and auctions
 
@@ -29,6 +29,7 @@ Session IDs are checked against server-side records and expire after 12 hours. M
 | POST | `/lots` | Seller | Register pending catch |
 | PATCH | `/lots/:id` | Owning Seller | Edit a pending catch |
 | POST | `/lots/:id/publish` | Auction Officer | Approve pending catch |
+| POST | `/lots/:id/reject` | Auction Officer | Reject pending catch; body `{ "reason": "Reason of at least five characters" }` |
 | POST | `/lots/:id/start-round` | Auction Officer | Start next of at most three rounds; body `{ "minutes": 10 }`, range 1–120 |
 | POST | `/lots/:id/end-round` | Auction Officer | End active round immediately |
 | POST | `/lots/:id/arrival` | Auction Officer | Body `{ "actual_weight": 100 }` |

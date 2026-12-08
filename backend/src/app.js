@@ -359,7 +359,7 @@ export function createApp(
     session,
     route(async (req, res) => {
       const { rows } = await db.query(
-        `${lotQuery} WHERE ($1::text='admin' OR l.seller_id=$2 OR l.status NOT IN ('pending','cancelled')) ORDER BY l.created_at DESC`,
+        `${lotQuery} WHERE ($1::text='admin' OR l.seller_id=$2 OR l.status NOT IN ('pending','cancelled','rejected')) ORDER BY l.created_at DESC`,
         [req.user.role, req.user.id],
       );
       res.json({ lots: rows.map(decorate) });
@@ -377,7 +377,7 @@ export function createApp(
       fail(
         req.user.role !== "admin" &&
           l.seller_id !== req.user.id &&
-          ["pending", "cancelled"].includes(l.status),
+          ["pending", "cancelled", "rejected"].includes(l.status),
         403,
         "This lot is not published.",
       );
@@ -600,6 +600,30 @@ export function createApp(
     }),
   );
   app.post(
+    "/api/lots/:id/reject",
+    session,
+    auctionOperator,
+    route(async (req, res) => {
+      const { reason } = z
+        .object({ reason: z.string().trim().min(5).max(500) })
+        .parse(req.body);
+      await db.transaction(async (c) => {
+        const l = await getLot(c, req.params.id, true);
+        fail(
+          l.status !== "pending",
+          409,
+          "Only pending catches can be rejected.",
+        );
+        await c.query(
+          "UPDATE lots SET status='rejected',cancel_reason=$1 WHERE id=$2",
+          [reason, l.id],
+        );
+        await audit(c, l.id, req.user.id, "Catch rejected", reason);
+      });
+      res.json({ ok: true });
+    }),
+  );
+  app.post(
     "/api/lots/:id/start-round",
     session,
     auctionOperator,
@@ -777,7 +801,7 @@ export function createApp(
       await db.transaction(async (c) => {
         const l = await getLot(c, req.params.id, true);
         fail(
-          ["closed", "cancelled", "unsold"].includes(l.status),
+          ["closed", "cancelled", "unsold", "rejected"].includes(l.status),
           409,
           "This auction has already ended.",
         );

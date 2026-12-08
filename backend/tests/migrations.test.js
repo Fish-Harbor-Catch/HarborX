@@ -18,7 +18,7 @@ test("createDatabase initializes embedded migration history", async () => {
   try {
     assert.equal(
       (await db.query("SELECT * FROM schema_migrations")).rows.length,
-      4,
+      5,
     );
   } finally {
     await db.close();
