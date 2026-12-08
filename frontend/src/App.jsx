@@ -442,6 +442,9 @@ function HarborApp() {
       </>
     );
   const role = user.role,
+    buyerVerified = user.verification_status
+      ? user.verification_status === "verified"
+      : user.verified,
     own = lots.filter((l) => l.seller_id === user.id),
     visible = role === "seller" ? own : lots,
     live = lots.filter(
@@ -480,7 +483,7 @@ function HarborApp() {
           {
             label: t("overview_stat_registered_users", "Registered users"),
             value: users.length,
-            sub: `${users.filter((u) => u.role === "buyer" && !u.verified).length} ${t("overview_stat_registered_users_sub", "{count} buyers awaiting verification").replace("{count}", "").trim()}`,
+            sub: `${users.filter((u) => u.role === "buyer" && (u.verification_status || (u.verified ? "verified" : "pending")) === "pending").length} ${t("overview_stat_registered_users_sub", "{count} buyers awaiting verification").replace("{count}", "").trim()}`,
             icon: Users,
             color: "purple",
           },
@@ -580,14 +583,16 @@ function HarborApp() {
           onCloseSidebar={() => setSidebar(false)}
           liveCount={live.length}
           hasUnverifiedBuyers={users.some(
-            (u) => u.role === "buyer" && !u.verified,
+            (u) => u.role === "buyer" && (u.verification_status || (u.verified ? "verified" : "pending")) === "pending",
           )}
           online={online}
           hasUnreadEvents={events.length > 0}
           onLogout={logout}
           onRulesClick={() => go("settings")}
           demo={demo}
-          rolesLabel={rolesLabel}
+          rolesLabel={{ ...rolesLabel, admin: user.auction_operator
+            ? t("role_auction_officer", "Harbor Auction Officer")
+            : t("role_admin", "Admin") }}
           alerts={
             <>
               {!online && (
@@ -608,13 +613,12 @@ function HarborApp() {
                   </button>
                 </div>
               )}
-              {role === "buyer" && !user.verified && (
+              {role === "buyer" && !buyerVerified && (
                 <div className="alert warning">
                   <ShieldCheck size={18} />
-                  {t(
-                    "helper_buyer_unverified",
-                    "Your buyer account is awaiting manager verification. You can browse auctions while you wait.",
-                  )}
+                  {user.verification_status === "rejected"
+                    ? t("status_rejected", "Rejected")
+                    : t("helper_buyer_unverified", "Your buyer account is awaiting manager verification. You can browse auctions while you wait.")}
                 </div>
               )}
             </>
@@ -1303,7 +1307,7 @@ function LotModal({ id, user, close, run, busy, onEdit, toast, online }) {
                       "Accepted bids are final and cannot be withdrawn.",
                     )}
                   </small>
-                  {!user.verified && (
+                  {!buyerVerified && (
                     <div className="alert warning" style={{ margin: "8px 0" }}>
                       <ShieldCheck size={18} />
                       <span>
@@ -1322,12 +1326,12 @@ function LotModal({ id, user, close, run, busy, onEdit, toast, online }) {
                   )}
                   <button
                     className="btn primary full"
-                    disabled={busy || !user.verified || !online}
+                    disabled={busy || !buyerVerified || !online}
                   >
                     <Gavel size={17} />
                     {busy
                       ? t("action_submitting", "Submitting…")
-                      : user.verified
+                      : buyerVerified
                         ? t("action_place_bid", "Place bid")
                         : t(
                             "lot_modal_verification_required",
@@ -1457,7 +1461,7 @@ function LotModal({ id, user, close, run, busy, onEdit, toast, online }) {
                     </button>
                   </div>
                 )}
-                {admin &&
+                {admin && user.auction_operator &&
                   !["closed", "unsold", "cancelled"].includes(l.status) && (
                     <section className="manager-panel">
                       <div className="section-heading">

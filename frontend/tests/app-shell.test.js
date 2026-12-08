@@ -51,7 +51,7 @@ test("nav-config defines expected navigation items and role-specific configurati
   }
 
   // Role labels
-  assert.equal(ROLES_LABEL.admin, "Auction Manager");
+  assert.equal(ROLES_LABEL.admin, "Admin");
   assert.equal(ROLES_LABEL.seller, "Seller");
   assert.equal(ROLES_LABEL.buyer, "Buyer");
 
