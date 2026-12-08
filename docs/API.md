@@ -24,6 +24,7 @@ Error shape: `{ "error": "A readable explanation" }`. Common status codes: 400 i
 | POST | `/lots` | Seller | Register pending catch |
 | PATCH | `/lots/:id` | Owning Seller | Edit a pending catch |
 | POST | `/lots/:id/publish` | Admin | Approve pending catch |
+| POST | `/lots/:id/reject` | Admin | Reject pending catch; body `{ "reason": "Reason of at least five characters" }` |
 | POST | `/lots/:id/start-round` | Admin | Start next of at most three rounds; body `{ "minutes": 10 }`, range 1–120 |
 | POST | `/lots/:id/end-round` | Admin | End active round immediately |
 | POST | `/lots/:id/arrival` | Admin | Body `{ "actual_weight": 100 }` |

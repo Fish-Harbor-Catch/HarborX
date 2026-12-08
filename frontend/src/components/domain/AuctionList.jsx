@@ -41,7 +41,7 @@ export function AuctionList({ lots, search, setSearch, onOpen, role, type }) {
     "scheduled",
     "closed",
     ...(type === "catches" || role === "admin"
-      ? ["unsold", "cancelled"]
+      ? ["unsold", "cancelled", "rejected"]
       : []),
   ];
 

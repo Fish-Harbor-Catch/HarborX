@@ -31,7 +31,7 @@ export function AuctionsScreen({
         : t("overview_eyebrow_buyer", "BUYER PORTAL");
 
   const visibleLots = lots.filter(
-    (l) => role === "admin" || !["pending", "cancelled"].includes(l.status),
+    (l) => role === "admin" || !["pending", "cancelled", "rejected"].includes(l.status),
   );
 
   return (

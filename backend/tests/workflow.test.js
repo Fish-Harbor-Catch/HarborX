@@ -467,3 +467,58 @@ test("malformed input, forbidden origins, logout and report access", async () =>
   await a.post("/api/auth/logout").send({});
   assert.equal((await a.get("/api/auth/me")).status, 401);
 });
+
+test("only the owning seller can edit a catch, and only while it is pending", async () => {
+  const l = await freshLot();
+  const url = `/api/lots/${l.id}`;
+
+  const edited = await seller.patch(url).send({ ...catchData(), weight: 120 });
+  assert.equal(edited.status, 200, JSON.stringify(edited.body));
+  assert.equal(Number(edited.body.lot.weight), 120);
+
+  const otherSeller = request.agent(app);
+  const registered = await otherSeller.post("/api/auth/register").send({
+    name: "Other Seller",
+    email: "other-seller@example.test",
+    password: "test-only-password-123",
+    role: "seller",
+  });
+  assert.equal(registered.status, 201, JSON.stringify(registered.body));
+  assert.equal((await otherSeller.patch(url).send(catchData())).status, 403);
+  assert.equal((await buyer.patch(url).send(catchData())).status, 403);
+
+  assert.equal((await admin.post(`${url}/publish`).send({})).status, 200);
+  assert.equal((await seller.patch(url).send(catchData())).status, 409);
+});
+test("only the manager can reject a pending catch, which stays hidden from buyers", async () => {
+  const l = await freshLot();
+  const url = `/api/lots/${l.id}`;
+  const body = { reason: "Fish quality failed inspection" };
+
+  assert.equal((await seller.post(`${url}/reject`).send(body)).status, 403);
+  assert.equal((await admin.post(`${url}/reject`).send({})).status, 400);
+  assert.equal((await admin.post(`${url}/reject`).send(body)).status, 200);
+
+  const { lot } = (await seller.get(url)).body;
+  assert.equal(lot.status, "rejected");
+  assert.equal(lot.cancel_reason, body.reason);
+  assert.equal((await buyer.get(url)).status, 403);
+  const visible = (await buyer.get("/api/lots")).body.lots;
+  assert.ok(!visible.some((x) => x.id === l.id));
+  assert.equal((await admin.post(`${url}/publish`).send({})).status, 409);
+  assert.equal((await admin.post(`${url}/cancel`).send(body)).status, 409);
+});
+test("invalid catch details are rejected", async () => {
+  for (const invalid of [
+    { species: "Shark" },
+    { weight: 0 },
+    { weight: -5 },
+    { weight: 50001 },
+    { base_price: 0 },
+  ]) {
+    const r = await seller
+      .post("/api/lots")
+      .send({ ...catchData(), ...invalid });
+    assert.equal(r.status, 400, JSON.stringify(invalid));
+  }
+});
