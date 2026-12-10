@@ -661,6 +661,7 @@ test("only the manager can reject a pending catch, which stays hidden from buyer
   assert.equal(lot.status, "rejected");
   assert.equal(lot.cancel_reason, body.reason);
   assert.equal((await buyer.get(url)).status, 403);
+  await buyer.get(`${url}/photo`).expect(403);
   const visible = (await buyer.get("/api/lots")).body.lots;
   assert.ok(!visible.some((x) => x.id === l.id));
   assert.equal((await admin.post(`${url}/publish`).send({})).status, 409);
