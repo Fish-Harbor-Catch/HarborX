@@ -35,7 +35,7 @@ export const NAV = {
 };
 
 export const ROLES_LABEL = {
-  admin: "Auction Manager",
+  admin: "Admin",
   seller: "Seller",
   buyer: "Buyer",
 };

@@ -1,0 +1,137 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  readFileSync,
+  mkdtempSync,
+  copyFileSync,
+  writeFileSync,
+  rmSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { migrate } from "../../src/migrations.js";
+const schema = readFileSync(
+  new URL("../../src/schema.sql", import.meta.url),
+  "utf8",
+);
+
+export function migrationChecks(makeRaw, kind) {
+  test(`${kind}: fresh schema, repeat execution and persistence`, async () => {
+    const db = await makeRaw();
+    try {
+      assert.deepEqual((await Promise.all([migrate(db), migrate(db)])).flat(), [
+        "001_initial_schema.sql",
+        "002_add_rejected_status.sql",
+        "003_buyer_verification.sql",
+        "004_auction_operator_permissions.sql",
+        "005_auth_sessions.sql",
+      ]);
+      await db.query(
+        "INSERT INTO users(id,name,email,password_hash,role) VALUES ('00000000-0000-0000-0000-000000000001','Test','test@example.invalid','test','buyer')",
+      );
+      await Promise.all([migrate(db), migrate(db)]);
+      assert.equal(
+        (await db.query("SELECT * FROM schema_migrations")).rows.length,
+        5,
+      );
+      assert.equal((await db.query("SELECT * FROM users")).rows.length, 1);
+    } finally {
+      await db.close();
+    }
+  });
+  test(`${kind}: existing schema baselines without changing records`, async () => {
+    const db = await makeRaw();
+    try {
+      await db.transaction((c) => (c.exec ? c.exec(schema) : c.query(schema)));
+      await db.query(
+        "INSERT INTO users(id,name,email,password_hash,role) VALUES ('00000000-0000-0000-0000-000000000002','Keep','keep@example.invalid','test','seller')",
+      );
+      assert.deepEqual(await migrate(db), [
+        "001_initial_schema.sql",
+        "002_add_rejected_status.sql",
+        "003_buyer_verification.sql",
+        "004_auction_operator_permissions.sql",
+        "005_auth_sessions.sql",
+      ]);
+      assert.equal(
+        (await db.query("SELECT name FROM users")).rows[0].name,
+        "Keep",
+      );
+      assert.equal(
+        (await db.query("SELECT verification_status FROM users")).rows[0].verification_status,
+        "pending",
+      );
+    } finally {
+      await db.close();
+    }
+  });
+  for (const change of [
+    "ALTER TABLE users DROP CONSTRAINT users_role_check",
+    "DROP INDEX bids_lot_idx",
+    "ALTER TABLE lots ALTER COLUMN weight TYPE NUMERIC(14,2)",
+    "DROP TABLE audit_events",
+  ])
+    test(`${kind}: rejects drift: ${change}`, async () => {
+      const db = await makeRaw();
+      try {
+        await db.transaction((c) =>
+          c.exec ? c.exec(schema) : c.query(schema),
+        );
+        await db.query(change);
+        await assert.rejects(migrate(db), /Baseline rejected/);
+        assert.equal(
+          (
+            await db.query(
+              "SELECT to_regclass('public.schema_migrations') AS history",
+            )
+          ).rows[0].history,
+          null,
+        );
+      } finally {
+        await db.close();
+      }
+    });
+  test(`${kind}: transactional rollback and checksum enforcement`, async () => {
+    const db = await makeRaw();
+    const dir = mkdtempSync(join(tmpdir(), "harborx-migrations-"));
+    const options = { migrationsDirectory: pathToFileURL(`${dir}/`) };
+    try {
+      copyFileSync(
+        new URL("../../src/migrations/001_initial_schema.sql", import.meta.url),
+        join(dir, "001_initial_schema.sql"),
+      );
+      writeFileSync(
+        join(dir, "002_test.sql"),
+        "CREATE TABLE migration_probe(id INTEGER); SELECT * FROM missing_migration_table;",
+      );
+      await assert.rejects(migrate(db, options));
+      assert.equal(
+        (
+          await db.query(
+            "SELECT to_regclass('public.migration_probe') AS probe",
+          )
+        ).rows[0].probe,
+        null,
+      );
+      assert.equal(
+        (await db.query("SELECT to_regclass('public.users') AS users")).rows[0]
+          .users,
+        null,
+      );
+      writeFileSync(
+        join(dir, "002_test.sql"),
+        "CREATE TABLE migration_probe(id INTEGER);",
+      );
+      assert.equal((await migrate(db, options)).length, 2);
+      writeFileSync(
+        join(dir, "002_test.sql"),
+        "CREATE TABLE migration_probe(id TEXT);",
+      );
+      await assert.rejects(migrate(db, options), /history mismatch/);
+    } finally {
+      await db.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+}

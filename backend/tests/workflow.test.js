@@ -2,6 +2,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import request from "supertest";
+import jwt from "jsonwebtoken";
 import { createDatabase } from "../src/db.js";
 import { createApp } from "../src/app.js";
 import { seedDemo, DEMO_PASSWORD } from "../src/seed.js";
@@ -85,6 +86,35 @@ test("admin login rejects wrong passwords and retains a protected cookie session
   );
   assert.equal((await agent.get("/api/users")).status, 200);
 });
+test("password changes and logout revoke sessions server-side", async () => {
+  const credentials = { name: "Session Buyer", email: "sessions@example.com", password: "OriginalPassword123!", role: "buyer" };
+  const first = await request(app).post("/api/auth/register").send(credentials);
+  assert.equal(first.status, 201);
+  const cookie1 = first.headers["set-cookie"][0].split(";")[0];
+  const login2 = await request(app).post("/api/auth/login").send(credentials);
+  const cookie2 = login2.headers["set-cookie"][0].split(";")[0];
+  const patch = (cookie, body) => request(app).patch("/api/auth/password").set("Cookie", cookie).send(body);
+  assert.equal((await request(app).patch("/api/auth/password").send({})).status, 401);
+  assert.equal((await patch(cookie1, { current_password: "wrong", new_password: "ReplacementPassword123!" })).status, 403);
+  assert.equal((await patch(cookie1, { current_password: credentials.password, new_password: "short" })).status, 400);
+  assert.equal((await patch(cookie1, { current_password: credentials.password, new_password: credentials.password })).status, 400);
+  const changed = await patch(cookie1, { current_password: credentials.password, new_password: "ReplacementPassword123!" });
+  assert.equal(changed.status, 200);
+  const replacement = changed.headers["set-cookie"][0].split(";")[0];
+  for (const cookie of [cookie1, cookie2]) assert.equal((await request(app).get("/api/auth/me").set("Cookie", cookie)).status, 401);
+  assert.equal((await request(app).post("/api/auth/login").send(credentials)).status, 401);
+  const fresh = await request(app).post("/api/auth/login").send({ ...credentials, password: "ReplacementPassword123!" });
+  assert.equal(fresh.status, 200);
+  assert.equal(fresh.body.user.password_hash, undefined);
+  assert.equal((await request(app).post("/api/auth/logout").set("Cookie", replacement).send({})).status, 200);
+  assert.equal((await request(app).get("/api/auth/me").set("Cookie", replacement)).status, 401);
+  const expired = jwt.sign({ sub: first.body.user.id, sid: randomUUID() }, "test-secret-only-not-used-by-server", { expiresIn: -1 });
+  const legacy = jwt.sign({ sub: first.body.user.id }, "test-secret-only-not-used-by-server", { expiresIn: "1h" });
+  for (const token of [expired, legacy, "invalid"]) assert.equal((await request(app).get("/api/auth/me").set("Cookie", `harborx_session=${token}`)).status, 401);
+  const freshCookie = fresh.headers["set-cookie"][0].split(";")[0];
+  await db.query("UPDATE users SET active=FALSE WHERE id=$1", [first.body.user.id]);
+  assert.equal((await request(app).get("/api/auth/me").set("Cookie", freshCookie)).status, 401);
+});
 test("development supports local HTTP while production retains HTTPS upgrade policy", async () => {
   const previous = process.env.NODE_ENV;
   try {
@@ -137,6 +167,7 @@ test("registration validates email uniqueness, passwords and buyer verification"
   const r = await a.post("/api/auth/register").send(payload);
   assert.equal(r.status, 201);
   assert.equal(r.body.user.verified, false);
+  assert.equal(r.body.user.verification_status, "pending");
   assert.equal(r.body.user.password_hash, undefined);
   const l = await liveLot();
   assert.equal(
@@ -164,6 +195,86 @@ test("registration validates email uniqueness, passwords and buyer verification"
     ).status,
     201,
   );
+});
+test("buyer verification transitions preserve the legacy verified API and restrict bidding", async () => {
+  const agent = request.agent(app);
+  const registration = await agent.post("/api/auth/register").send({
+    name: "Transition Buyer",
+    email: "transition@example.com",
+    password: "LongPassword123!",
+    role: "buyer",
+  });
+  assert.equal(registration.status, 201);
+  const id = registration.body.user.id;
+  const lot = await liveLot();
+  const bid = () => agent.post(`/api/lots/${lot.id}/bids`).send({
+    amount: 1000,
+    request_key: randomUUID(),
+  });
+  assert.equal((await bid()).status, 403);
+  assert.equal(
+    (await admin.patch(`/api/users/${id}`).send({ verification_status: "rejected" })).status,
+    200,
+  );
+  assert.equal((await bid()).status, 403);
+  assert.equal(
+    (await admin.patch(`/api/users/${id}`).send({ verified: true })).status,
+    200,
+  );
+  assert.equal((await bid()).status, 201);
+  assert.equal(
+    (await admin.patch(`/api/users/${id}`).send({ verified: false })).status,
+    200,
+  );
+  const stored = await db.query(
+    "SELECT verified,verification_status FROM users WHERE id=$1", [id],
+  );
+  assert.deepEqual(stored.rows[0], { verified: false, verification_status: "pending" });
+  assert.equal((await bid()).status, 403);
+});
+test("only admins can change valid buyer verification statuses", async () => {
+  const users = await admin.get("/api/users");
+  const target = users.body.users.find((u) => u.email === "buyer@harborx.demo");
+  assert.equal(
+    (await buyer.patch(`/api/users/${target.id}`).send({ verification_status: "rejected" })).status,
+    403,
+  );
+  assert.equal(
+    (await admin.patch(`/api/users/${target.id}`).send({ verification_status: "invalid" })).status,
+    400,
+  );
+  assert.equal(
+    (await admin.patch(`/api/users/${target.id}`).send({ verified: true, verification_status: "verified" })).status,
+    400,
+  );
+  const sellerUser = users.body.users.find((u) => u.email === "seller@harborx.demo");
+  assert.equal(
+    (await admin.patch(`/api/users/${sellerUser.id}`).send({ verification_status: "rejected" })).status,
+    400,
+  );
+});
+test("auction operations require the active designated officer", async () => {
+  const officer = (await admin.get("/api/auth/me")).body.user;
+  assert.equal(officer.auction_operator, true);
+  const id = randomUUID();
+  await db.query("INSERT INTO users(id,name,email,password_hash,role,verified,verification_status) SELECT $1,'Other Admin','other-admin@example.com',password_hash,'admin',TRUE,'verified' FROM users WHERE id=$2", [id, officer.id]);
+  const ordinary = await login("other-admin@example.com");
+  const lot = await freshLot();
+  for (const action of ["publish", "start-round", "end-round", "arrival", "close", "cancel"]) {
+    for (const agent of [ordinary, buyer, seller]) {
+      if (action === "cancel" && agent === seller) continue;
+      const result = await agent.post(`/api/lots/${lot.id}/${action}`).send({ reason: "Testing restriction", actual_weight: 100 });
+      assert.equal(result.status, 403, `${action}: ${result.status}`);
+    }
+  }
+  assert.equal((await ordinary.get("/api/users")).status, 200);
+  assert.equal((await ordinary.get("/api/reports")).status, 200);
+  assert.equal((await ordinary.patch(`/api/users/${id}`).send({ auction_operator: true })).status, 400);
+  await assert.rejects(db.query("UPDATE users SET auction_operator=TRUE WHERE id=$1", [id]));
+  await db.query("UPDATE users SET active=FALSE WHERE id=$1", [officer.id]);
+  assert.equal((await admin.post(`/api/lots/${lot.id}/publish`).send({})).status, 401);
+  await db.query("UPDATE users SET active=TRUE WHERE id=$1", [officer.id]);
+  assert.equal((await admin.post(`/api/lots/${lot.id}/publish`).send({})).status, 200);
 });
 test("offline catch retry is idempotent and pending catches remain private", async () => {
   const data = { ...catchData(), client_id: randomUUID() };
@@ -513,4 +624,115 @@ test("malformed input, forbidden origins, logout and report access", async () =>
   const a = await login("buyer@harborx.demo");
   await a.post("/api/auth/logout").send({});
   assert.equal((await a.get("/api/auth/me")).status, 401);
+});
+
+test("only the owning seller can edit a catch, and only while it is pending", async () => {
+  const l = await freshLot();
+  const url = `/api/lots/${l.id}`;
+
+  const edited = await seller.patch(url).send({ ...catchData(), weight: 120 });
+  assert.equal(edited.status, 200, JSON.stringify(edited.body));
+  assert.equal(Number(edited.body.lot.weight), 120);
+
+  const otherSeller = request.agent(app);
+  const registered = await otherSeller.post("/api/auth/register").send({
+    name: "Other Seller",
+    email: "other-seller@example.test",
+    password: "test-only-password-123",
+    role: "seller",
+  });
+  assert.equal(registered.status, 201, JSON.stringify(registered.body));
+  assert.equal((await otherSeller.patch(url).send(catchData())).status, 403);
+  assert.equal((await buyer.patch(url).send(catchData())).status, 403);
+
+  assert.equal((await admin.post(`${url}/publish`).send({})).status, 200);
+  assert.equal((await seller.patch(url).send(catchData())).status, 409);
+});
+test("only the manager can reject a pending catch, which stays hidden from buyers", async () => {
+  const l = await freshLot();
+  const url = `/api/lots/${l.id}`;
+  const body = { reason: "Fish quality failed inspection" };
+
+  assert.equal((await seller.post(`${url}/reject`).send(body)).status, 403);
+  assert.equal((await admin.post(`${url}/reject`).send({})).status, 400);
+  assert.equal((await admin.post(`${url}/reject`).send(body)).status, 200);
+
+  const { lot } = (await seller.get(url)).body;
+  assert.equal(lot.status, "rejected");
+  assert.equal(lot.cancel_reason, body.reason);
+  assert.equal((await buyer.get(url)).status, 403);
+  const visible = (await buyer.get("/api/lots")).body.lots;
+  assert.ok(!visible.some((x) => x.id === l.id));
+  assert.equal((await admin.post(`${url}/publish`).send({})).status, 409);
+  assert.equal((await admin.post(`${url}/cancel`).send(body)).status, 409);
+});
+test("invalid catch details are rejected", async () => {
+  for (const invalid of [
+    { species: "Shark" },
+    { weight: 0 },
+    { weight: -5 },
+    { weight: 50001 },
+    { base_price: 0 },
+  ]) {
+    const r = await seller
+      .post("/api/lots")
+      .send({ ...catchData(), ...invalid });
+    assert.equal(r.status, 400, JSON.stringify(invalid));
+  }
+});
+test("only verified buyers can bid", async () => {
+  const l = await liveLot();
+  const url = `/api/lots/${l.id}/bids`;
+  const bid = () => ({ amount: 1000, request_key: randomUUID() });
+  assert.equal((await seller.post(url).send(bid())).status, 403);
+  assert.equal((await admin.post(url).send(bid())).status, 403);
+
+  const newBuyer = request.agent(app);
+  const registered = await newBuyer.post("/api/auth/register").send({
+    name: "New Buyer",
+    email: "new-buyer@example.test",
+    password: "test-only-password-123",
+    role: "buyer",
+  });
+  assert.equal(registered.status, 201, JSON.stringify(registered.body));
+  assert.equal((await newBuyer.post(url).send(bid())).status, 403);
+});
+test("highest bidder across three rounds wins and the result is stored", async () => {
+  const l = await liveLot();
+  const url = `/api/lots/${l.id}`;
+  const place = async (agent, amount) =>
+    (
+      await agent
+        .post(`${url}/bids`)
+        .send({ amount, request_key: randomUUID() })
+    ).status;
+  const endRound = async () =>
+    assert.equal((await admin.post(`${url}/end-round`).send({})).status, 200);
+  const startRound = async () =>
+    assert.equal(
+      (await admin.post(`${url}/start-round`).send({ minutes: 5 })).status,
+      200,
+    );
+
+  assert.equal(await place(buyer, 1000), 201);
+  await endRound();
+  assert.equal(await place(buyer2, 1050), 409);
+  await startRound();
+  assert.equal(await place(buyer2, 1050), 201);
+  await endRound();
+  await startRound();
+  assert.equal(await place(buyer, 1100), 201);
+  await endRound();
+
+  await admin.post(`${url}/arrival`).send({ actual_weight: 100 });
+  assert.equal((await admin.post(`${url}/close`).send({})).status, 200);
+
+  const { lot, bids } = (await admin.get(url)).body;
+  const me = (await buyer.get("/api/auth/me")).body.user;
+  assert.equal(lot.status, "closed");
+  assert.equal(lot.winner_id, me.id);
+  assert.equal(Number(lot.highest_bid), 1100);
+  assert.equal(Number(lot.final_price), 110000);
+  assert.deepEqual(bids.map((b) => b.round).sort(), [1, 2, 3]);
+  assert.equal(await place(buyer2, 2000), 409);
 });

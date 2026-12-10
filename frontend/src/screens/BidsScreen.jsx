@@ -72,15 +72,21 @@ export function BidsScreen({ bids = [], user, onSelectLot }) {
                 {pagination.rows.map((b) => {
                   const isClosed = b.status === "closed";
                   const isWinner = isClosed && b.winner_id === user?.id;
-                  const isLeading = !isClosed && b.highest_buyer_id === user?.id;
-                  const statusKey = isClosed
+                  const isCancelled = b.status === "cancelled";
+                  const isLeading =
+                    !isClosed && !isCancelled && b.highest_buyer_id === user?.id;
+                  const statusKey = isCancelled
+                    ? "cancelled"
+                    : isClosed
                     ? isWinner
                       ? "won"
                       : "closed"
                     : isLeading
                       ? "leading"
                       : "outbid";
-                  const statusLabel = isClosed
+                  const statusLabel = isCancelled
+                    ? t("status_cancelled", "Cancelled")
+                    : isClosed
                     ? isWinner
                       ? t("status_won", "Won")
                       : t("status_closed", "Closed")
