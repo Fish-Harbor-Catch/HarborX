@@ -1,5 +1,5 @@
 import React, { useEffect } from "react";
-import { LifeBuoy, Settings, X, ChevronLeft, ChevronRight } from "lucide-react";
+import { LifeBuoy, Settings, X, ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { Logo } from "./Logo.jsx";
 import {
   NAV,
@@ -29,6 +29,7 @@ export function Sidebar({
   liveCount = 0,
   hasUnverifiedBuyers = false,
   onRulesClick,
+  onRegisterCatch,
   className = "",
   ...props
 }) {
@@ -107,7 +108,13 @@ export function Sidebar({
           {primaryKeys.map((key) => {
             const item = NAV[key];
             if (!item) return null;
-            const [baseLabel, Icon] = item;
+            const [defaultLabel, Icon] = item;
+            const baseLabel =
+              key === "boats" && effectiveRole === "seller"
+                ? t("boats_my_title", "My boats")
+                : key === "catches" && effectiveRole === "admin"
+                  ? t("admin_catch_management", "Catch management")
+                  : defaultLabel;
             const label =
               lang !== "en" ? t(`nav_${key}`, baseLabel) : baseLabel;
             const isActive = page === key;
@@ -147,6 +154,15 @@ export function Sidebar({
                     />
                   )}
                 </button>
+                {key === "overview" && effectiveRole === "seller" && onRegisterCatch && (
+                  <button type="button" aria-label={t("nav_register_catch", "Register catch from navigation")} title={t("action_register_catch", "Register catch")} onClick={() => {
+                    if (isOpen) onClose?.();
+                    onRegisterCatch();
+                  }}>
+                    <Plus size={20} aria-hidden="true" />
+                    <span className="nav-label">{t("action_register_catch", "Register catch")}</span>
+                  </button>
+                )}
                 {key === "overview" && effectiveRole !== "buyer" && (
                   <button
                     type="button"

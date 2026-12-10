@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from "react";
+import React, { useState, useEffect, useCallback, useEffectEvent, useRef } from "react";
 import { flushSync } from "react-dom";
 import { recordNavigation } from "./app/navigation-diagnostics.js";
 import { CatchPhoto } from "./components/domain/CatchPhoto.jsx";
@@ -80,6 +80,8 @@ import {
   SettingsScreen,
 } from "./screens/index.js";
 import PwaStatus from "./PwaStatus.jsx";
+import { activeRound, registeredBoats } from "./workspace-data.js";
+import { BoatsScreen } from "./screens/BoatsScreen.jsx";
 import { BrowserRouter, useLocation, useNavigate } from "react-router";
 import AuthPages from "./features/auth/AuthPages.jsx";
 import ApplicationRoutes from "./app/router.jsx";
@@ -140,6 +142,10 @@ function HarborApp() {
   const pendingDrafts = draftStore.drafts.filter(
     (draft) => draft.state !== "synced",
   );
+  const wasOnline = useRef(online);
+  const reconnectOwner = useRef(null);
+  const syncingDrafts = useRef(false);
+  const [hasWorkspaceData, setHasWorkspaceData] = useState(false);
   useEffect(() => {
     setSearch("");
     setSidebar(false);
@@ -147,6 +153,7 @@ function HarborApp() {
     setCatchForm(null);
   }, [location.pathname]);
   const sessionGeneration = useRef(0);
+  const refreshGeneration = useRef(0);
   function clearPrivateView() {
     sessionGeneration.current++;
     setSelected(null);
@@ -157,6 +164,7 @@ function HarborApp() {
     setUsers([]);
     setBids([]);
     setSearch("");
+    setHasWorkspaceData(false);
   }
   const toast = useCallback(
     (message, type = "success") => setNotice({ message, type, id: Date.now() }),
@@ -250,6 +258,9 @@ function HarborApp() {
   const refresh = useCallback(async () => {
     if (!user) return;
     const generation = sessionGeneration.current;
+    const request = ++refreshGeneration.current;
+    const isCurrent = () =>
+      generation === sessionGeneration.current && request === refreshGeneration.current;
     try {
       const results = await Promise.all([
         api("/lots"),
@@ -258,15 +269,16 @@ function HarborApp() {
         user.role === "admin" ? api("/users") : Promise.resolve({ users: [] }),
         user.role === "buyer" ? api("/my-bids") : Promise.resolve({ bids: [] }),
       ]);
-      if (generation !== sessionGeneration.current) return;
+      if (!isCurrent()) return;
       setLots(results[0].lots);
       setInvoices(results[1].invoices);
       setEvents(results[2].events);
       setUsers(results[3].users);
       setBids(results[4].bids);
+      setHasWorkspaceData(true);
       setError("");
     } catch (e) {
-      if (generation !== sessionGeneration.current) return;
+      if (!isCurrent()) return;
       if (e.status === 401) {
         clearPrivateView();
         await revokeOfflineAccess().catch(() => {});
@@ -278,30 +290,40 @@ function HarborApp() {
     }
   }, [user]);
   useEffect(() => {
+    if (!online) return;
     refresh();
     const timer = setInterval(() => {
       if (!document.hidden && navigator.onLine) refresh();
     }, 8000);
     return () => clearInterval(timer);
-  }, [refresh]);
-  async function syncDrafts() {
-    if (!online || busy || draftStore.busy) {
+  }, [online, refresh]);
+  async function syncDrafts({ pendingOnly = false } = {}) {
+    if (!online || busy || draftStore.busy || syncingDrafts.current) {
       toast("Reconnect before syncing your catches.", "error");
       return;
     }
+    syncingDrafts.current = true;
+    const generation = sessionGeneration.current;
     setBusy(true);
     try {
       const count = await draftStore.sync(
         (draft) => api("/lots", { method: "POST", body: draft }),
         async () => {
           const { user: current } = await api("/auth/me");
+          if (generation !== sessionGeneration.current || current.id !== user?.id) {
+            throw new Error("The seller session changed. Drafts were kept on this device.");
+          }
           await verifyDraftOwner(current);
           return current;
         },
+        { pendingOnly },
       );
-      toast(`${count} catches synced for manager review.`);
-      await refresh();
+      if (generation === sessionGeneration.current) {
+        toast(`${count} catches synced for manager review.`);
+        await refresh();
+      }
     } catch (e) {
+      if (generation !== sessionGeneration.current) return;
       toast(`Drafts are retained. ${e.message}`, "error");
       if (e.status === 401) {
         clearPrivateView();
@@ -310,9 +332,27 @@ function HarborApp() {
         setOfflineOwner(null);
       }
     } finally {
+      syncingDrafts.current = false;
       setBusy(false);
     }
   }
+  const syncAfterReconnect = useEffectEvent(() => {
+    void syncDrafts({ pendingOnly: true });
+  });
+  useEffect(() => {
+    const returned = online && !wasOnline.current;
+    wasOnline.current = online;
+    const sellerId = user?.role === "seller" ? user.id : null;
+    if (returned) reconnectOwner.current = draftStore.unlocked ? sellerId : null;
+    if (!online || reconnectOwner.current !== sellerId || !draftStore.unlocked) {
+      reconnectOwner.current = null;
+      return;
+    }
+    if (!sellerId || busy || draftStore.busy) return;
+    reconnectOwner.current = null;
+    if (draftStore.drafts.some((draft) => draft.state === "pending"))
+      syncAfterReconnect();
+  }, [online, user, draftStore.unlocked, draftStore.busy, draftStore.drafts, busy]);
   async function run(fn, message) {
     setBusy(true);
     try {
@@ -445,9 +485,7 @@ function HarborApp() {
   const role = user.role,
     own = lots.filter((l) => l.seller_id === user.id),
     visible = role === "seller" ? own : lots,
-    live = lots.filter(
-      (l) => l.status === "live" && new Date(l.round_ends_at) > new Date(),
-    ),
+    live = lots.filter((lot) => activeRound(lot)),
     won = lots.filter((l) => l.winner_id === user.id),
     relevant = role === "buyer" ? won : visible;
   const nav =
@@ -458,6 +496,8 @@ function HarborApp() {
         : ["overview", "auctions", "bids", "won", "payments"];
   const outstanding = invoices.reduce((n, l) => n + Number(l.balance), 0),
     sales = relevant.reduce((n, l) => n + Number(l.final_price || 0), 0);
+  const boats = registeredBoats(role === "admin" ? users : [user]);
+  const paidInvoices = invoices.filter((invoice) => invoice.payment_status === "Paid");
   const stats =
     role === "admin"
       ? [
@@ -486,6 +526,30 @@ function HarborApp() {
             color: "purple",
           },
           {
+            label: t("overview_stat_participants", "Sellers and buyers"),
+            value: `${users.filter((account) => account.role === "seller").length} / ${users.filter((account) => account.role === "buyer").length}`,
+            icon: Users,
+            color: "purple",
+          },
+          {
+            label: t("overview_stat_registered_boats", "Registered boats"),
+            value: boats.length,
+            icon: Ship,
+            color: "blue",
+          },
+          {
+            label: t("overview_stat_catch_lots", "Registered catches"),
+            value: lots.length,
+            icon: Fish,
+            color: "blue",
+          },
+          {
+            label: t("overview_completed_auctions", "Completed auctions"),
+            value: lots.filter((lot) => lot.status === "closed").length,
+            icon: ShieldCheck,
+            color: "teal",
+          },
+          {
             label: t(
               "overview_stat_outstanding_payments",
               "Outstanding payments",
@@ -499,6 +563,12 @@ function HarborApp() {
       : role === "seller"
         ? [
             {
+              label: t("overview_stat_registered_boats", "Registered boats"),
+              value: boats.length,
+              icon: Ship,
+              color: "blue",
+            },
+            {
               label: t("overview_stat_my_catches", "My catches"),
               value: own.length,
               sub: `${own.filter((l) => l.status === "pending").length} ${t("overview_stat_my_catches_sub", "{count} awaiting review").replace("{count}", "").trim()}`,
@@ -507,11 +577,15 @@ function HarborApp() {
             },
             {
               label: t("overview_stat_active_auctions", "Active auctions"),
-              value: own.filter(
-                (l) =>
-                  l.status === "live" && new Date(l.round_ends_at) > new Date(),
-              ).length,
+              value: live.filter((lot) => lot.seller_id === user.id).length,
               icon: Gavel,
+              color: "teal",
+            },
+            {
+              label: t("overview_stat_seller_earnings", "Settled earnings"),
+              value: `LKR ${money(paidInvoices.reduce((sum, lot) => sum + Number(lot.final_price || 0) - Number(lot.commission || 0), 0))}`,
+              sub: t("overview_stat_net_commission", "After harbor commission"),
+              icon: Wallet,
               color: "teal",
             },
             {
@@ -536,6 +610,18 @@ function HarborApp() {
               color: "teal",
             },
             {
+              label: t("overview_stat_available_auctions", "Available auctions"),
+              value: live.length + lots.filter((lot) => lot.status === "scheduled").length,
+              icon: Gavel,
+              color: "blue",
+            },
+            {
+              label: t("overview_stat_active_bids", "Active bids"),
+              value: new Set(bids.filter((bid) => activeRound(bid)).map((bid) => bid.lot_id)).size,
+              icon: Layers,
+              color: "teal",
+            },
+            {
               label: t("overview_stat_bids_placed", "Bids placed"),
               value: bids.length,
               sub: t(
@@ -550,6 +636,13 @@ function HarborApp() {
               label: t("overview_stat_won_lots", "Won lots"),
               value: won.length,
               icon: ShieldCheck,
+              color: "purple",
+            },
+            {
+              label: t("overview_stat_completed_purchases", "Completed purchases"),
+              value: paidInvoices.length,
+              sub: `LKR ${money(paidInvoices.reduce((sum, lot) => sum + Number(lot.final_price || 0), 0))}`,
+              icon: CheckCircle2,
               color: "purple",
             },
             {
@@ -578,6 +671,7 @@ function HarborApp() {
           online={online}
           hasUnreadEvents={events.length > 0}
           onLogout={logout}
+          onRegisterCatch={() => setCatchForm({})}
           onRulesClick={() =>
             navigate(`${pagePath(role, "overview")}#auction-rules`)
           }
@@ -592,6 +686,7 @@ function HarborApp() {
                     "helper_offline_banner",
                     "You’re offline. Sellers can save catch drafts here. Bidding requires a live server connection.",
                   )}
+                  {role !== "seller" && <span>{t("workspace_offline_snapshot", "Displayed data is from your last connection. Reconnect for current status and to make changes.")}</span>}
                 </div>
               )}
               {error && (
@@ -656,6 +751,9 @@ function HarborApp() {
             </>
           }
         >
+          {draftStore.drafts.some((draft) => draft.state === "syncing") && (
+            <p className="alert" role="status">{t("draft_syncing", "Synchronizing catch drafts…")}</p>
+          )}
           {pendingDrafts.length > 0 && (
             <div className="alert">
               <RefreshCw size={18} />
@@ -674,10 +772,13 @@ function HarborApp() {
               </button>
             </div>
           )}
-          {page === "overview" && (
+          {!hasWorkspaceData && online && !error && page === "overview" && (
+            <LoadingIndicator text={t("workspace_loading", "Loading dashboard data…")} />
+          )}
+          {page === "overview" && (hasWorkspaceData || !online || error) && (
             <OverviewScreen
               role={role}
-              stats={stats}
+              stats={hasWorkspaceData ? stats : []}
               own={own}
               live={live}
               visible={visible}
@@ -687,16 +788,25 @@ function HarborApp() {
               onRegisterCatch={() => setCatchForm({})}
             />
           )}
-          {page === "auctions" && (
+          {["auctions", "live", "myAuctions"].includes(page) && (
             <AuctionsScreen
+              key={page}
               role={role}
-              lots={lots}
+              lots={page === "live" ? live : page === "myAuctions" ? own : lots}
+              title={page === "live" ? t("status_live", "Live auctions") : page === "myAuctions" ? t("nav_myAuctions", "My auctions") : undefined}
               search={search}
               setSearch={setSearch}
               onSelectLot={setSelected}
             />
           )}
-          {page === "catches" && (
+          {page === "boats" && (
+            <BoatsScreen boats={boats} role={role} onEditProfile={() => go("settings")} />
+          )}
+          {page === "catches" && role === "admin" && (
+            <AuctionsScreen role={role} lots={lots} search={search} setSearch={setSearch}
+              mode="catches" title={t("admin_catch_management", "Catch management")} onSelectLot={setSelected} />
+          )}
+          {page === "catches" && role === "seller" && (
             <CatchesScreen
               user={user}
               role={role}
@@ -724,18 +834,22 @@ function HarborApp() {
               role={role}
             />
           )}
-          {page === "payments" && (
+          {["payments", "sales", "purchases"].includes(page) && (
             <PaymentsScreen
+              key={`${page}${location.search}`}
               invoices={invoices}
               role={role}
               onOpen={setSelected}
+              title={page === "sales" ? t("nav_sales", "Sales history") : page === "purchases" ? t("nav_purchases", "Purchase history") : undefined}
+              defaultStatus={page === "purchases" ? "Paid" : "all"}
+              initialSearch={new URLSearchParams(location.search).get("lot") || ""}
             />
           )}
           {page === "users" && (
             <UsersScreen users={users} run={run} busy={busy} />
           )}
           {page === "reports" && (
-            <ReportsScreen lots={lots} invoices={invoices} />
+            <ReportsScreen lots={lots} users={users} />
           )}
           {page === "activity" && (
             <ActivityScreen events={events} onRefresh={refresh} />

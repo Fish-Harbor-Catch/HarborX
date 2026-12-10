@@ -34,6 +34,7 @@ export function AppShell({
   hasUnreadEvents = false,
   onLogout,
   onRulesClick,
+  onRegisterCatch,
   demo = false,
   rolesLabel,
   alerts,
@@ -74,6 +75,7 @@ export function AppShell({
         liveCount={liveCount}
         hasUnverifiedBuyers={hasUnverifiedBuyers}
         onRulesClick={onRulesClick}
+        onRegisterCatch={onRegisterCatch}
       />
 
       <div className="main-shell">

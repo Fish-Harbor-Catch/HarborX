@@ -4,11 +4,13 @@ import {
   SECONDARY_NAV_ITEMS,
 } from "../components/layout/nav-config.js";
 
+const routeSegments = { overview: "dashboard", myAuctions: "my-auctions" };
+
 // Reuse the existing role permissions; overview is the role's dashboard URL.
 export const WORKSPACE_ROUTES = Object.entries(ROLE_NAV_ITEMS).flatMap(
   ([role, pages]) =>
     [...pages, ...SECONDARY_NAV_ITEMS].map((page) => ({
-      path: `/${role}/${page === "overview" ? "dashboard" : page}`,
+      path: `/${role}/${routeSegments[page] ?? page}`,
       role,
       page,
     })),

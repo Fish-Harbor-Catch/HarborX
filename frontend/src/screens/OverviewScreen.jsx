@@ -60,7 +60,7 @@ export function OverviewScreen({
         </PageActions>
       </PageHeader>
 
-      <section className="stats-grid" aria-label="Key statistics">
+      <section className="stats-grid workspace-metrics" aria-label="Key statistics">
         {stats.map(({ label, value, sub, icon: Icon, color }) => (
           <Card variant="stat" key={label}>
             <div className="stat-top">

@@ -10,19 +10,23 @@ import { Button } from "../components/ui/Button.jsx";
 import { EmptyState } from "../components/ui/EmptyState.jsx";
 import { money } from "../api.js";
 import { useLanguage } from "../i18n.jsx";
+import { Pagination, usePagination } from "../components/ui/Pagination.jsx";
 
 /**
  * Screen 5: Modernized Payments and Invoices Screen.
  * Displays financial balances, recorded payments, outstanding amounts,
  * payment status filters, and invoice breakdown tables.
  */
-export function PaymentsScreen({ invoices = [], role = "seller", onOpen }) {
-  const { lang, t } = useLanguage();
-  const [filter, setFilter] = useState("all");
+export function PaymentsScreen({ invoices = [], role = "seller", onOpen, title, defaultStatus = "all", initialSearch = "" }) {
+  const { t } = useLanguage();
+  const [filter, setFilter] = useState(defaultStatus);
+  const [search, setSearch] = useState(initialSearch);
 
   const shown = invoices.filter(
-    (l) => filter === "all" || l.payment_status === filter,
+    (l) => (filter === "all" || l.payment_status === filter) &&
+      `${l.code} ${l.species} ${l.buyer_name || ""}`.toLowerCase().includes(search.trim().toLowerCase()),
   );
+  const pagination = usePagination(shown, 12);
 
   const totalFinalPrice = invoices.reduce(
     (n, l) => n + Number(l.final_price || 0),
@@ -41,7 +45,7 @@ export function PaymentsScreen({ invoices = [], role = "seller", onOpen }) {
     <>
       <PageHeader>
         <PageTitle>
-          {t("payments_title", "Payments")}
+          {title || t("payments_title", "Payments")}
         </PageTitle>
       </PageHeader>
 
@@ -71,7 +75,7 @@ export function PaymentsScreen({ invoices = [], role = "seller", onOpen }) {
           <select
             aria-label="Filter invoices"
             value={filter}
-            onChange={(e) => setFilter(e.target.value)}
+            onChange={(e) => { setFilter(e.target.value); pagination.setPage(1); }}
           >
             {["all", "Pending", "Partially Paid", "Paid", "Overdue"].map((s) => {
               const label =
@@ -93,9 +97,13 @@ export function PaymentsScreen({ invoices = [], role = "seller", onOpen }) {
             })}
           </select>
         </CardHeader>
+        <label className="workspace-filter">
+          {t("payments_search", "Search invoices")}
+          <input value={search} onChange={(event) => { setSearch(event.target.value); pagination.setPage(1); }} />
+        </label>
 
         {shown.length > 0 ? (
-          <div className="table-wrap">
+          <div className="table-wrap" tabIndex={0} role="region" aria-label={t("payments_invoices_heading", "Auction invoices")}>
             <table>
               <thead>
                 <tr>
@@ -111,7 +119,7 @@ export function PaymentsScreen({ invoices = [], role = "seller", onOpen }) {
                 </tr>
               </thead>
               <tbody>
-                {shown.map((l) => {
+                {pagination.rows.map((l) => {
                   const speciesKey = l.species?.toLowerCase().replace(/\s+/g, "_");
                   const speciesLabel = (speciesKey && t(`species_${speciesKey}`, null)) || l.species;
 
@@ -148,6 +156,7 @@ export function PaymentsScreen({ invoices = [], role = "seller", onOpen }) {
             title={t("payments_empty_title", "No matching invoices")}
           />
         )}
+        <Pagination {...pagination} />
       </Card>
     </>
   );

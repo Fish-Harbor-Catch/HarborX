@@ -59,21 +59,28 @@ test("nav-config defines expected navigation items and role-specific configurati
   assert.deepEqual(ROLE_NAV_ITEMS.admin, [
     "overview",
     "auctions",
+    "catches",
     "users",
+    "boats",
     "payments",
     "reports",
   ]);
   assert.deepEqual(ROLE_NAV_ITEMS.seller, [
     "overview",
+    "boats",
     "catches",
     "auctions",
+    "myAuctions",
+    "sales",
     "payments",
   ]);
   assert.deepEqual(ROLE_NAV_ITEMS.buyer, [
     "overview",
     "auctions",
+    "live",
     "bids",
     "won",
+    "purchases",
     "payments",
   ]);
 

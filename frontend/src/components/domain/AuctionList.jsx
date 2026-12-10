@@ -4,6 +4,8 @@ import { LotCard } from "./LotCard.jsx";
 import { Card } from "../ui/Card.jsx";
 import { EmptyState } from "../ui/EmptyState.jsx";
 import { useLanguage } from "../../i18n.jsx";
+import { Pagination, usePagination } from "../ui/Pagination.jsx";
+import { activeRound } from "../../workspace-data.js";
 
 /**
  * Modernized Auction and Catch List component.
@@ -24,11 +26,14 @@ export function AuctionList({
   const [harbor, setHarbor] = useState("all");
   const [sort, setSort] = useState("newest");
   const hasFilters = Boolean(search || harbor !== "all" || status !== "all");
+  const now = Date.now();
+  const matchesStatus = (lot, state) => state === "all" ||
+    (state === "live" ? activeRound(lot, now) : lot.status === state);
 
   const filtered = lots
     .filter(
       (l) =>
-        (status === "all" || l.status === status) &&
+        matchesStatus(l, status) &&
         (harbor === "all" || l.harbor === harbor) &&
         `${l.species} ${l.code} ${l.boat_name} ${l.seller_name}`
           .toLowerCase()
@@ -42,6 +47,7 @@ export function AuctionList({
     );
 
   const availableHarbors = [...new Set(lots.map((l) => l.harbor))].sort();
+  const pagination = usePagination(filtered, 12);
 
   const statusTabList = [
     "all",
@@ -59,7 +65,7 @@ export function AuctionList({
           <Search size={17} aria-hidden="true" />
           <input
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => { setSearch(e.target.value); pagination.setPage(1); }}
             placeholder={t(
               "list_search_placeholder",
               "Search fish, lot ID or boat…",
@@ -71,7 +77,7 @@ export function AuctionList({
           <select
             aria-label="Filter by harbor"
             value={harbor}
-            onChange={(e) => setHarbor(e.target.value)}
+            onChange={(e) => { setHarbor(e.target.value); pagination.setPage(1); }}
           >
             <option value="all">{t("list_all_harbors", "All harbors")}</option>
             {availableHarbors.map((h) => {
@@ -87,7 +93,7 @@ export function AuctionList({
           <select
             aria-label="Sort auctions"
             value={sort}
-            onChange={(e) => setSort(e.target.value)}
+            onChange={(e) => { setSort(e.target.value); pagination.setPage(1); }}
           >
             <option value="newest">
               {t("list_sort_newest", "Newest first")}
@@ -105,10 +111,7 @@ export function AuctionList({
         aria-label="Filter by auction status"
       >
         {statusTabList.map((s) => {
-          const count =
-            s === "all"
-              ? lots.length
-              : lots.filter((l) => l.status === s).length;
+          const count = lots.filter((lot) => matchesStatus(lot, s)).length;
           const label =
             s === "all"
               ? t("list_all_lots", "All lots")
@@ -122,7 +125,7 @@ export function AuctionList({
               role="tab"
               aria-selected={status === s}
               className={status === s ? "selected" : ""}
-              onClick={() => setStatus(s)}
+              onClick={() => { setStatus(s); pagination.setPage(1); }}
             >
               {label}
               <span>{count}</span>
@@ -142,6 +145,7 @@ export function AuctionList({
               setSearch("");
               setHarbor("all");
               setStatus("all");
+              pagination.setPage(1);
             }}
           >
             {t("listing_clear", "Clear filters")}
@@ -150,12 +154,13 @@ export function AuctionList({
       )}
       {filtered.length ? (
         <div className="lot-grid">
-          {filtered.map((l) => (
+          {pagination.rows.map((l) => (
             <LotCard
               key={l.id}
               lot={l}
               onOpen={() => onOpen(l.id)}
               showSamplePhoto={showSamplePhotos}
+              showSettlement={type === "won"}
             />
           ))}
         </div>
@@ -164,6 +169,7 @@ export function AuctionList({
           <EmptyState title={t("list_empty_title", "No catches found")} />
         </Card>
       )}
+      <Pagination {...pagination} />
     </>
   );
 }

@@ -104,10 +104,10 @@ export function useDraftVault(owner) {
       await vault.remove(id);
       await reload();
     },
-    async sync(upload, verify) {
+    async sync(upload, verify, options) {
       setBusy(true);
       try {
-        return await vault.sync(upload, verify, reload);
+        return await vault.sync(upload, verify, reload, options);
       } finally {
         setBusy(false);
         await reload();

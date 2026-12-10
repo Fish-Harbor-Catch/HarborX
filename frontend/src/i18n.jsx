@@ -502,7 +502,7 @@ export const TRANSLATIONS = {
 
     // Draft Panel (Offline Drafts)
     draft_panel_title: "Local catch drafts",
-    draft_panel_desc: "Encrypted on this device. Upload only when you choose Sync.",
+    draft_panel_desc: "Encrypted on this device. Pending drafts sync on reconnect while this seller workspace is unlocked.",
     draft_panel_notice: "Use a separate local passphrase, not your account password. It cannot be recovered. Offline access must be renewed online every 12 hours. Shared devices should use separate browser profiles.",
     draft_field_passphrase_cur: "Local draft passphrase",
     draft_field_passphrase_new: "Create local draft passphrase",
@@ -1021,7 +1021,7 @@ export const TRANSLATIONS = {
 
     // Draft Panel (Offline Drafts)
     draft_panel_title: "உள்ளூர் பிடி வரைவுகள்",
-    draft_panel_desc: "இந்தச் சாதனத்தில் குறியாக்கம் செய்யப்பட்டுள்ளது. Sync அழுத்தும் போது மட்டுமே பதிவேற்றப்படும்.",
+    draft_panel_desc: "இந்தச் சாதனத்தில் குறியாக்கம் செய்யப்பட்டுள்ளது. விற்பனையாளர் பணியிடம் திறந்திருக்கும்போது, இணைப்பு திரும்பியதும் நிலுவை வரைவுகள் ஒத்திசைக்கப்படும்.",
     draft_panel_notice: "உங்கள் கணக்கு கடவுச்சொல் அல்லாத தனிப்பட்ட கடவுச்சொல்லைப் பயன்படுத்தவும். இதை மீட்டெடுக்க முடியாது. ஆஃப்லைன் அணுகல் 12 மணிநேரத்திற்கு ஒருமுறை புதுப்பிக்கப்பட வேண்டும்.",
     draft_field_passphrase_cur: "வரைவுக்கான கடவுச்சொல்",
     draft_field_passphrase_new: "புதிய வரைவுக் கடவுச்சொல்லை உருவாக்கவும்",
@@ -1540,7 +1540,7 @@ export const TRANSLATIONS = {
 
     // Draft Panel (Offline Drafts)
     draft_panel_title: "දේශීය අස්වනු කෙටුම්පත්",
-    draft_panel_desc: "මෙම උපාංගයේ සංකේතාත්මකව සුරැකී ඇත. Sync තේරූ විට පමණක් උඩුගත වේ.",
+    draft_panel_desc: "මෙම උපාංගයේ සංකේතාත්මකව සුරැකී ඇත. විකුණුම්කරුගේ වැඩබිම අගුළු හැර තිබියදී සම්බන්ධතාව යළි ලැබුණු විට පොරොත්තු කෙටුම්පත් සමමුහුර්ත වේ.",
     draft_panel_notice: "ඔබගේ ගිණුමේ මුරපදය නොවන වෙනම දේශීය මුරපදයක් භාවිත කරන්න. එය නැවත ලබාගත නොහැක. නොබැඳි ප්‍රවේශය සෑම පැය 12 කට වරක් සක්‍රිය කළ යුතුය.",
     draft_field_passphrase_cur: "කෙටුම්පත් මුරපදය",
     draft_field_passphrase_new: "නව කෙටුම්පත් මුරපදයක් සාදන්න",

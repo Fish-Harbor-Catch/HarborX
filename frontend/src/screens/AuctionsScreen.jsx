@@ -14,17 +14,19 @@ export function AuctionsScreen({
   search = "",
   setSearch,
   onSelectLot,
+  title,
+  mode = "auctions",
 }) {
   const { t } = useLanguage();
 
   const visibleLots = lots.filter(
-    (l) => role === "admin" || !["pending", "cancelled"].includes(l.status),
+    (l) => role === "admin" || mode === "catches" || !["pending", "cancelled"].includes(l.status),
   );
 
   return (
     <>
       <PageHeader>
-        <PageTitle>{t("auctions_title", "Auctions")}</PageTitle>
+        <PageTitle>{title || t("auctions_title", "Auctions")}</PageTitle>
       </PageHeader>
 
       <AuctionList
@@ -34,7 +36,7 @@ export function AuctionsScreen({
         setSearch={setSearch}
         onOpen={onSelectLot}
         role={role}
-        type="auctions"
+        type={mode}
       />
     </>
   );
