@@ -397,6 +397,10 @@ bash scripts/bootstrap-azure-staging.sh oidc
 bash scripts/bootstrap-azure-staging.sh github
 ```
 
+The OIDC stage checks that the active Microsoft Graph tenant matches the approved
+subscription tenant before calling tenant-scoped `az ad` commands, which do not
+accept `--subscription`. It does not change the active account or directory.
+
 The OIDC stage checks/creates issuer `https://token.actions.githubusercontent.com`,
 subject `repo:Fish-Harbor-Catch/HarborX:environment:staging` (actual repo configurable),
 audience `api://AzureADTokenExchange`. Four custom roles have this RG as their

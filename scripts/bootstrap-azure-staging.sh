@@ -27,6 +27,13 @@ source "$SCRIPT_DIR/staging-azure.sh"
 source "$SCRIPT_DIR/publish-staging-image.sh"
 contract() { python3 "$SCRIPT_DIR/staging_contract.py" "$@"; }
 az() { command az "$@" --subscription "$AZURE_SUBSCRIPTION_ID" --only-show-errors; }
+graph() {
+  local expected_tenant active_tenant
+  expected_tenant=$(az account show --query tenantId -o tsv)
+  active_tenant=$(command az account show --query tenantId -o tsv --only-show-errors)
+  [[ -n "$expected_tenant" && "$expected_tenant" == "$active_tenant" ]] || fail 'Active Graph tenant must match the approved subscription tenant.'
+  command az ad "$@" --only-show-errors
+}
 azapp() { az containerapp "$@" -g "$AZURE_RESOURCE_GROUP" -n "$CONTAINER_APP"; }
 azjob() { az containerapp job "$@" -g "$AZURE_RESOURCE_GROUP" -n "$MIGRATION_JOB"; }
 ROOT="/subscriptions/$AZURE_SUBSCRIPTION_ID/resourceGroups/$AZURE_RESOURCE_GROUP"
@@ -268,13 +275,13 @@ baseline)
 oidc)
   confirm oidc
   : "${AZURE_CLIENT_ID:?Create dedicated Entra app/SP once as documented; reuse client ID on reruns}"
-  principal=$(az ad sp show --id "$AZURE_CLIENT_ID" --query id -o tsv)
-  az ad app federated-credential list --id "$AZURE_CLIENT_ID" -o json > "$RUNNER_TEMP/federation.json"
+  principal=$(graph sp show --id "$AZURE_CLIENT_ID" --query id -o tsv)
+  graph app federated-credential list --id "$AZURE_CLIENT_ID" -o json > "$RUNNER_TEMP/federation.json"
   jq -n --arg subject "repo:$REPO:environment:staging" '{name:"harborx-staging",issuer:"https://token.actions.githubusercontent.com",subject:$subject,audiences:["api://AzureADTokenExchange"]}' > "$RUNNER_TEMP/federation-desired.json"
   if jq -e 'any(.[]; .name=="harborx-staging")' "$RUNNER_TEMP/federation.json" >/dev/null; then
     jq -e --slurpfile d "$RUNNER_TEMP/federation-desired.json" 'any(.[]; .name==$d[0].name and .issuer==$d[0].issuer and .subject==$d[0].subject and .audiences==$d[0].audiences)' "$RUNNER_TEMP/federation.json" >/dev/null || fail 'Federation drift.'
   else
-    az ad app federated-credential create --id "$AZURE_CLIENT_ID" --parameters "@$RUNNER_TEMP/federation-desired.json" -o none
+    graph app federated-credential create --id "$AZURE_CLIENT_ID" --parameters "@$RUNNER_TEMP/federation-desired.json" -o none
   fi
   for spec in app job environment database; do
     case "$spec" in
