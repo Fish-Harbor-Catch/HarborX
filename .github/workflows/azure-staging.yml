@@ -27,13 +27,20 @@ jobs:
       contents: read
       actions: read
       id-token: write
+      packages: write
     env:
       GH_TOKEN: ${{ github.token }}
       RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
       CI_RUN_ID: ${{ github.event.workflow_run.id }}
       AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP || 'rg-harborx-staging' }}
-      ACR_NAME: ${{ vars.ACR_NAME }}
-      ACR_REPOSITORY: ${{ vars.ACR_REPOSITORY || 'harborx' }}
+      AZURE_LOCATION: ${{ vars.AZURE_LOCATION || 'eastasia' }}
+      GHCR_IMAGE: ${{ vars.GHCR_IMAGE }}
+      PG_SERVER: ${{ vars.PG_SERVER }}
+      PG_DATABASE: ${{ vars.PG_DATABASE || 'harborx' }}
+      AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      PUBLIC_IMAGE_APPROVED_SHA: ${{ vars.PUBLIC_IMAGE_APPROVED_SHA }}
+      PUBLIC_IMAGE_REVIEWED_SHA: ${{ vars.PUBLIC_IMAGE_REVIEWED_SHA }}
+      PUBLIC_IMAGE_REVIEW_REFERENCE: ${{ vars.PUBLIC_IMAGE_REVIEW_REFERENCE }}
       CONTAINER_APP: ${{ vars.CONTAINER_APP }}
       MIGRATION_JOB: ${{ vars.MIGRATION_JOB }}
     steps:
@@ -60,4 +67,6 @@ jobs:
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
       - name: Build, migrate, verify and promote
         shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: bash .github/scripts/deploy-staging.sh

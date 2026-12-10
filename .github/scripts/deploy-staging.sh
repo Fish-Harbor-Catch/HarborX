@@ -1,23 +1,23 @@
 #!/usr/bin/env bash
+set +x
 set -euo pipefail
+umask 077
+AZURE_LOCATION=${AZURE_LOCATION:-eastasia}
+[[ "$AZURE_LOCATION" == eastasia && "$AZURE_RESOURCE_GROUP" == rg-harborx-staging ]]
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+source "$SCRIPT_DIR/publish-staging-image.sh"
+source "$SCRIPT_DIR/staging-azure.sh"
+trap cleanup_registry EXIT
 
 for key in RELEASE_SHA CI_RUN_ID GITHUB_REPOSITORY GITHUB_RUN_ID GITHUB_RUN_ATTEMPT \
-  RUNNER_TEMP GITHUB_STEP_SUMMARY AZURE_RESOURCE_GROUP ACR_NAME ACR_REPOSITORY CONTAINER_APP MIGRATION_JOB; do
+  RUNNER_TEMP GITHUB_STEP_SUMMARY AZURE_SUBSCRIPTION_ID AZURE_RESOURCE_GROUP GHCR_IMAGE PG_SERVER PG_DATABASE CONTAINER_APP MIGRATION_JOB GITHUB_ACTOR; do
   test -n "${!key:-}" || { echo "Missing $key" >&2; exit 1; }
 done
 [[ "$RELEASE_SHA" =~ ^[0-9a-f]{40}$ ]]
 test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
 
-fresh() {
-  test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/sprint-2-dev" --jq .object.sha)" = "$RELEASE_SHA" || {
-    echo 'Superseded release; refusing to continue.' >&2; return 1;
-  }
-  gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CI_RUN_ID" | jq -e \
-    --arg sha "$RELEASE_SHA" --arg repo "$GITHUB_REPOSITORY" '
-    .path == ".github/workflows/ci.yml" and .head_sha == $sha and
-    .head_repository.full_name == $repo and .head_branch == "sprint-2-dev" and
-    .event == "push" and .status == "completed" and .conclusion == "success"' > /dev/null
-}
+source "$SCRIPT_DIR/staging-release.sh"
+
 azapp() { az containerapp "$@" --name "$CONTAINER_APP" --resource-group "$AZURE_RESOURCE_GROUP" --only-show-errors; }
 azjob() { az containerapp job "$@" --name "$MIGRATION_JOB" --resource-group "$AZURE_RESOURCE_GROUP" --only-show-errors; }
 health() {
@@ -36,13 +36,16 @@ wait_health() {
 }
 
 fresh
+publication_guard
 app_file="$RUNNER_TEMP/staging-app.json"
 job_file="$RUNNER_TEMP/staging-job.json"
 azapp show > "$app_file"
 azjob show > "$job_file"
 # Fail closed: no implicit latest traffic rule, split traffic, sidecars or
 # unconfigured TLS. Bootstrap owns infrastructure and all runtime settings.
-jq -e '.location == "southeastasia" and
+jq -e --arg location "$AZURE_LOCATION" '.location == $location and
+  .properties.workloadProfileName == "Consumption" and
+  ((.properties.configuration.registries // []) | length) == 0 and
   .properties.configuration.activeRevisionsMode == "Multiple" and
   .properties.configuration.ingress.allowInsecure == false and
   .properties.configuration.ingress.targetPort == 5000 and
@@ -64,14 +67,17 @@ jq -e '.properties.template.containers[0].probes |
 for file in "$RUNNER_TEMP/previous.json" "$job_file"; do
   jq -e '
     .properties.template |
-    (.containers | length) == 1 and ((.initContainers // []) | length) == 0 and
+    (.containers | length) == 1 and
+    .containers[0].resources.cpu == 0.25 and .containers[0].resources.memory == "0.5Gi" and ((.initContainers // []) | length) == 0 and
     (.containers[0].env | from_entries |
       .NODE_ENV == "production" and .DEMO_SEED == "false" and
       .DATABASE_SSL_MODE == "verify-full") and
     any(.containers[0].env[]; .name == "DATABASE_URL" and (.secretRef | length) > 0)
   ' "$file" > /dev/null
 done
-jq -e '.location == "southeastasia" and
+jq -e --arg location "$AZURE_LOCATION" '.location == $location and
+  .properties.workloadProfileName == "Consumption" and
+  ((.properties.configuration.registries // []) | length) == 0 and
   .properties.configuration.triggerType == "Manual" and
   .properties.configuration.replicaTimeout <= 600 and
   .properties.configuration.replicaRetryLimit == 0 and
@@ -79,15 +85,9 @@ jq -e '.location == "southeastasia" and
   .properties.configuration.manualTriggerConfig.replicaCompletionCount == 1' "$job_file" > /dev/null
 test "$(jq -r '.properties.environmentId' "$job_file")" = "$(jq -r '.properties.environmentId // .properties.managedEnvironmentId' "$app_file")"
 
-registry=$(az acr show --name "$ACR_NAME" --resource-group "$AZURE_RESOURCE_GROUP" --query loginServer -o tsv --only-show-errors)
-tag="$registry/$ACR_REPOSITORY:$RELEASE_SHA"
-az acr login --name "$ACR_NAME" --only-show-errors
-docker build --platform linux/amd64 --file Dockerfile --tag "$tag" .
-fresh
-docker push "$tag"
-digest=$(az acr repository show --name "$ACR_NAME" --image "$ACR_REPOSITORY:$RELEASE_SHA" --query digest -o tsv --only-show-errors)
-[[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
-image="$registry/$ACR_REPOSITORY@$digest"
+jq -e '.properties.template.scale.minReplicas == 0 and .properties.template.scale.maxReplicas == 1' "$RUNNER_TEMP/previous.json" >/dev/null
+check_network
+publish_image
 printf 'Image: `%s`\nPrevious revision: `%s`\n' "$image" "$previous" >> "$GITHUB_STEP_SUMMARY"
 
 fresh
@@ -98,19 +98,11 @@ jq --arg image "$image" '.properties.template |
   .containers[0].image = $image |
   .containers[0].command = ["node", "backend/scripts/migrate.js"] |
   .containers[0].args = []' "$job_file" > "$template"
-execution=$(azjob start --yaml "$template" --query name -o tsv)
-test -n "$execution"
+check_network
+verify_database_tls "$image"
+fresh
+execution=$(run_job_template "$template")
 printf 'Migration execution: `%s`\n' "$execution" >> "$GITHUB_STEP_SUMMARY"
-status=Running
-for ((i=0; i<72; i++)); do
-  status=$(azjob execution show --job-execution-name "$execution" --query properties.status -o tsv)
-  case "$status" in
-    Succeeded) break ;;
-    Failed|Stopped|Degraded) echo "Migration $status; traffic unchanged." >&2; exit 1 ;;
-  esac
-  sleep 10
-done
-test "$status" = Succeeded || { echo 'Migration timed out; inspect execution before retrying.' >&2; exit 1; }
 
 fresh
 suffix="s${RELEASE_SHA:0:12}-r${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
@@ -126,15 +118,16 @@ rollback() {
       echo 'ROLLBACK FAILED: operator intervention required.' >&2
     fi
   fi
+  cleanup_registry
   exit "$code"
 }
 trap rollback EXIT
 # Patch only the versioned template. Some CLI revision-copy versions take the
 # containers from the latest template even when --from-revision is specified.
 app_id=$(jq -r '.id' "$app_file")
-jq --arg image "$image" --arg suffix "$suffix" --arg appName "$CONTAINER_APP" --slurpfile app "$app_file" '
+jq --arg image "$image" --arg suffix "$suffix" --arg appName "$CONTAINER_APP" --arg location "$AZURE_LOCATION" --slurpfile app "$app_file" '
   ($app[0].properties.configuration.secrets // [] | map(.name)) as $secrets |
-  {location: "southeastasia", properties: {template: .properties.template}} |
+  {location: $location, properties: {template: .properties.template}} |
   # Revision APIs may prefix secret refs with the app name. Resolve against
   # existing secret names, preserving already-valid refs and rejecting unknowns.
   walk(if type == "object" and has("secretRef") then
@@ -164,6 +157,7 @@ done
 test -n "$candidate_host"
 wait_health "$candidate_host"
 fresh
+check_network
 azapp ingress traffic set --revision-weight "$candidate=100" -o none
 azapp show | jq -e --arg candidate "$candidate" '
   [.properties.configuration.ingress.traffic[] | select(.weight > 0)] |
@@ -172,3 +166,4 @@ wait_health "$public_host"
 printf 'Promoted revision: `%s`\nRollback target: `%s`\n' "$candidate" "$previous" >> "$GITHUB_STEP_SUMMARY"
 # Keep the previous revision active for manual rollback. No schema rollback.
 trap - EXIT
+cleanup_registry
