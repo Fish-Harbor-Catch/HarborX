@@ -22,7 +22,7 @@ def fixture():
         'app':{'location':'eastasia','properties':{'environmentId':ENV,'outboundIpAddresses':['8.8.8.8']}},
         'job':{'location':'eastasia','properties':{'environmentId':ENV,'outboundIpAddresses':['1.1.1.1']}},
         'pg':{'location':'eastasia','version':'17','fullyQualifiedDomainName':'pg.postgres.database.azure.com','network':{'publicNetworkAccess':'Enabled'}},
-        'environment':{'id':ENV,'location':'eastasia','properties':{'workloadProfiles':[{'workloadProfileType':'Consumption'}]}},
+        'environment':{'id':ENV,'location':'eastasia','properties':{'environmentMode':'WorkloadProfiles','provisioningState':'Succeeded','workloadProfiles':[{'workloadProfileType':'Consumption'}]}},
         'firewall':[{'startIpAddress':ip,'endIpAddress':ip} for ip in ('8.8.8.8','1.1.1.1')],
     }
 
@@ -51,7 +51,7 @@ if tool=='gh':
 if args[:2]==['provider','show']:print('NotRegistered' if mode=='unregistered' else 'Registered')
 elif args[:2]==['resource','list']:
     if mode=='inventory-error':sys.exit(7)
-    emit([])
+    emit([{'id':'/subscriptions/sub/resourceGroups/rg-harborx-staging/providers/Microsoft.App/managedEnvironments/cae-harborx-staging'}] if mode=='existing-express' else [])
 elif args[:2]==['resource','show']:
     if '--query' in args:print('runtime' if mode=='app-blocked' and '/jobs/' in args[args.index('--ids')+1] else 'discovery')
     else:
@@ -96,6 +96,7 @@ class ContractTests(unittest.TestCase):
             self.assertEqual(check(display_names),['1.1.1.1','8.8.8.8'])
             mutations=[('environment',lambda x:x['properties'].update(vnetConfiguration={'infrastructureSubnetId':'/vnet'})),
                        ('environment',lambda x:x['properties']['workloadProfiles'].append({'workloadProfileType':'D4'})),
+                       ('environment',lambda x:x['properties'].update(environmentMode='Express')),
                        ('pg',lambda x:x.update(version='16')),
                        ('pg',lambda x:x.update(location='Southeast Asia')),
                        ('job',lambda x:x['properties'].update(environmentId='/other'))]
@@ -166,6 +167,7 @@ class BootstrapTests(unittest.TestCase):
             for tool in ('az','gh','git','docker'):
                 executable=root/tool;executable.write_text(MOCK);executable.chmod(0o755)
             f=fixture()
+            if mode=='existing-express':f['environment']['properties']['environmentMode']='Express'
             if mode=='missing-ips':f['job']['properties']['outboundIpAddresses']=[]
             if mode=='broad-firewall':f['firewall']=[{'startIpAddress':'0.0.0.0','endIpAddress':'0.0.0.0'}]
             for key,value in f.items():(root/(key+'.json')).write_text(json.dumps(value))
@@ -176,6 +178,18 @@ class BootstrapTests(unittest.TestCase):
             calls=[json.loads(x) for x in (root/'calls').read_text().splitlines()] if (root/'calls').exists() else []
             result.payload=json.loads((root/'body.json').read_text()) if (root/'body.json').exists() else None
             return result,calls
+
+    def test_environment_pins_mode_and_refuses_existing_express(self):
+        result,calls=self.run_stage('environment',confirmation='CREATE rg-harborx-staging\n')
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertEqual(result.payload['properties']['environmentMode'],'WorkloadProfiles')
+        self.assertEqual(result.payload['properties']['workloadProfiles'],[{'name':'Consumption','workloadProfileType':'Consumption'}])
+        self.assertEqual(result.payload['properties']['appLogsConfiguration'],{'destination':'none'})
+        self.assertNotIn('vnetConfiguration',result.payload['properties'])
+        for stage in ('environment','discover'):
+            result,calls=self.run_stage(stage,mode='existing-express',confirmation='CREATE rg-harborx-staging\n')
+            self.assertNotEqual(result.returncode,0)
+            self.assertFalse(any('create' in x or 'put' in x or 'delete' in x for x in calls))
 
     def test_no_approval_no_cloud_calls(self):
         result,calls=self.run_stage('environment',approved=False)

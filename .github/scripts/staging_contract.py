@@ -57,6 +57,7 @@ def network(directory, complete=True):
     require(str(p['version']) == '17' and p['network']['publicNetworkAccess'] == 'Enabled', 'Expected public-endpoint PostgreSQL 17 with firewall restrictions.')
     require(all(resource['location'].lower().replace(' ', '') == 'eastasia' for resource in (pg, app, job, env)), 'All resources must be in East Asia.')
     ep = env['properties']
+    require(ep.get('environmentMode') == 'WorkloadProfiles', 'Require WorkloadProfiles environment mode; Express does not support Jobs.')
     require(not (ep.get('vnetConfiguration') or {}).get('infrastructureSubnetId'), 'Custom VNet is forbidden for this bootstrap.')
     profiles = ep.get('workloadProfiles', [])
     require(profiles and all(p['workloadProfileType'] == 'Consumption' for p in profiles), 'Only the Consumption workload profile is permitted.')

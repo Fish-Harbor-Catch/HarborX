@@ -43,7 +43,16 @@ exists() {
   jq -e --arg id "$1" 'any(.[]; (.id|ascii_downcase)==($id|ascii_downcase))' "$RUNNER_TEMP/resources.json" >/dev/null
 }
 owned() {
-  az resource show --ids "$1" -o json | jq -e '.location=="eastasia" and .tags.project=="HarborX" and .tags.purpose=="staging-bootstrap"' >/dev/null || fail "Ownership/region mismatch: $1"
+  az resource show --ids "$1" -o json | jq -e '(.location|ascii_downcase|gsub(" ";""))=="eastasia" and .tags.project=="HarborX" and .tags.purpose=="staging-bootstrap"' >/dev/null || fail "Ownership/region mismatch: $1"
+}
+environment_ready() {
+  az resource show --ids "$ENVIRONMENT_ID" --api-version 2026-07-01 -o json | jq -e '
+    .properties.provisioningState=="Succeeded" and
+    .properties.environmentMode=="WorkloadProfiles" and
+    ((.properties.vnetConfiguration // {}).infrastructureSubnetId // "")=="" and
+    ((.properties.appLogsConfiguration // {}).logAnalyticsConfiguration // null)==null and
+    ((.properties.appLogsConfiguration // {}).destination // "none")=="none" and
+    (.properties.workloadProfiles|length)>0 and all(.properties.workloadProfiles[]; .workloadProfileType=="Consumption")' >/dev/null || fail 'Require a ready WorkloadProfiles environment with Consumption only, no custom VNet and no paid logging; Express cannot run Jobs.'
 }
 confirm() {
   [[ "${PREFLIGHT_APPROVED:-}" == "$AZURE_SUBSCRIPTION_ID/$AZURE_RESOURCE_GROUP/eastasia" && "${PG_FREE_ALLOWANCE_CONFIRMED:-}" == true ]] || fail 'Review preflight, six-month database free allowance and costs first.'
@@ -122,12 +131,11 @@ preflight)
 environment)
   confirm environment
   if exists "$ENVIRONMENT_ID"; then owned "$ENVIRONMENT_ID"; else
-    az containerapp env create -g "$AZURE_RESOURCE_GROUP" -n "$CONTAINER_ENV" -l eastasia --enable-workload-profiles true --logs-destination none --tags project=HarborX purpose=staging-bootstrap -o none
+    jq -n '{location:"eastasia",tags:{project:"HarborX",purpose:"staging-bootstrap"},properties:{environmentMode:"WorkloadProfiles",workloadProfiles:[{name:"Consumption",workloadProfileType:"Consumption"}],appLogsConfiguration:{destination:"none"},zoneRedundant:false,publicNetworkAccess:"Enabled"}}' > "$RUNNER_TEMP/environment-create.json"
+    put "$ENVIRONMENT_ID" 2026-07-01 "$RUNNER_TEMP/environment-create.json"
+    az resource wait --ids "$ENVIRONMENT_ID" --api-version 2026-07-01 --created --timeout 1200 --interval 10
   fi
-  az resource show --ids "$ENVIRONMENT_ID" -o json | jq -e '
-    .properties.provisioningState=="Succeeded" and
-    ((.properties.vnetConfiguration // {}).infrastructureSubnetId // "")=="" and
-    (.properties.workloadProfiles|length)>0 and all(.properties.workloadProfiles[]; .workloadProfileType=="Consumption")' >/dev/null || fail 'Environment not ready or has paid/custom networking profiles.'
+  environment_ready
   ;;
 postgres)
   confirm postgres
@@ -160,7 +168,7 @@ setup-access|close-setup-access)
   fi
   ;;
 discover)
-  confirm discover; owned "$ENVIRONMENT_ID"
+  confirm discover; owned "$ENVIRONMENT_ID"; environment_ready
   export BOOTSTRAP_IMAGE="$GHCR_IMAGE@sha256:$(printf '%064d' 0)" PG_HOST=discovery.invalid
   for kind in app job; do
     if [[ "$kind" == app ]]; then id=$CA; else id=$MJ; fi

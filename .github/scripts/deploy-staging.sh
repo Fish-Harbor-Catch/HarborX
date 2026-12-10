@@ -43,7 +43,7 @@ azapp show > "$app_file"
 azjob show > "$job_file"
 # Fail closed: no implicit latest traffic rule, split traffic, sidecars or
 # unconfigured TLS. Bootstrap owns infrastructure and all runtime settings.
-jq -e --arg location "$AZURE_LOCATION" '.location == $location and
+jq -e --arg location "$AZURE_LOCATION" '(.location|ascii_downcase|gsub(" ";"")) == $location and
   .properties.workloadProfileName == "Consumption" and
   ((.properties.configuration.registries // []) | length) == 0 and
   .properties.configuration.activeRevisionsMode == "Multiple" and
@@ -75,7 +75,7 @@ for file in "$RUNNER_TEMP/previous.json" "$job_file"; do
     any(.containers[0].env[]; .name == "DATABASE_URL" and (.secretRef | length) > 0)
   ' "$file" > /dev/null
 done
-jq -e --arg location "$AZURE_LOCATION" '.location == $location and
+jq -e --arg location "$AZURE_LOCATION" '(.location|ascii_downcase|gsub(" ";"")) == $location and
   .properties.workloadProfileName == "Consumption" and
   ((.properties.configuration.registries // []) | length) == 0 and
   .properties.configuration.triggerType == "Manual" and

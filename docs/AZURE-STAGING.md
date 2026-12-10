@@ -131,7 +131,8 @@ No Azure resources or images were created by implementing these files. Existing
 application code, CI and Docker Compose are unchanged. Terraform remains Sprint 3.
 EduCloud must remain deallocated; EduCloud-RG and NetworkWatcherRG are never targeted.
 
-The deployment has one default-network Consumption environment in **East Asia**,
+The deployment has one default-network **WorkloadProfiles** environment with only the
+**Consumption** profile in **East Asia**,
 one app and one Manual migration job, each at **0.25 vCPU / 0.5 GiB**. App revisions
 scale **0–1 each**. HTTPS is supplied by Azure; no paid custom networking or log
 workspace is requested. Images are public **GHCR** packages; there is no ACR,
@@ -158,7 +159,7 @@ Do not source unreviewed env files or enable shell tracing/CLI debug logging.
 ```bash
 export AZURE_SUBSCRIPTION_ID=a55037a6-8ec2-46d6-94a1-9424885e5e28
 export AZURE_RESOURCE_GROUP=rg-harborx-staging AZURE_LOCATION=eastasia
-export PG_SERVER=pg-harborx-staging-a55037a6 PG_DATABASE=harborx PG_ADMIN=harborxadmin
+export PG_SERVER=pg-harborx-staging PG_DATABASE=harborx PG_ADMIN=harborxadmin
 export CONTAINER_ENV=cae-harborx-staging CONTAINER_APP=ca-harborx-staging
 export MIGRATION_JOB=job-harborx-migrate
 export GITHUB_REPOSITORY=Fish-Harbor-Catch/HarborX
@@ -202,6 +203,26 @@ bash scripts/bootstrap-azure-staging.sh postgres
 az containerapp env list-usages --subscription "$AZURE_SUBSCRIPTION_ID" \
   -g "$AZURE_RESOURCE_GROUP" -n "$CONTAINER_ENV"
 bash scripts/bootstrap-azure-staging.sh discover
+```
+
+The environment stage uses ARM API `2026-07-01` to explicitly set
+`environmentMode=WorkloadProfiles`; a Consumption profile alone does not establish
+the environment mode. Express environments cannot run the Manual migration job.
+Creation, discovery and CD reject Express. Azure CLI display names such as
+`East Asia` are normalized while other regions remain rejected.
+
+If an existing HarborX environment is Express, stop before discovery. The bootstrap
+never converts or deletes it automatically. After explicit approval, verify that
+it has the HarborX ownership tags and **no apps or jobs**, then replace only the
+empty environment at the same name. Its generated default domain may change;
+the PostgreSQL server and database must be preserved. The proposed correction, requiring that approval, is:
+
+```bash
+# Only after separate approval and verification that this exact environment is empty.
+az containerapp env delete --subscription "$AZURE_SUBSCRIPTION_ID" \
+  -g "$AZURE_RESOURCE_GROUP" -n "$CONTAINER_ENV" --yes
+bash scripts/bootstrap-azure-staging.sh environment
+# Verify mode/profile, then repeat the quota check or separately approved capacity test.
 ```
 
 `discover` installs harmless app/job placeholders (public Node 22 image) with no

@@ -59,7 +59,7 @@ elif name == "curl":
     emit({"status":"ok", "database":"embedded-postgresql" if scenario == "wrong-db" else "postgresql", "demo":False})
 elif name == "az":
     if args[:2] == ["resource", "show"]:
-        emit({"id":environment_id,"location":"eastasia","properties":{"workloadProfiles":[{"workloadProfileType":"Consumption"}], "vnetConfiguration": {"infrastructureSubnetId":"/vnet"} if scenario=="custom-vnet" else {}}})
+        emit({"id":environment_id,"location":"eastasia","properties":{"environmentMode":"Express" if scenario=="express-environment" else "WorkloadProfiles","workloadProfiles":[{"workloadProfileType":"Consumption"}], "vnetConfiguration": {"infrastructureSubnetId":"/vnet"} if scenario=="custom-vnet" else {}}})
     elif args[:3] == ["postgres","flexible-server","show"]:
         emit({"location":"eastasia","version":"17","fullyQualifiedDomainName":"pg.postgres.database.azure.com","network":{"publicNetworkAccess":"Enabled"}})
     elif args[:4] == ["postgres","flexible-server","firewall-rule","list"]:
@@ -139,7 +139,7 @@ class DeploymentTests(unittest.TestCase):
         return [c[c.index("--revision-weight")+1] for c in calls if c[:5] == ["az","containerapp","ingress","traffic","set"]]
 
     def test_publication_and_network_tls_fail_closed(self):
-        for scenario in ("unapproved","unreviewed","private-image","broad-firewall","missing-job-ips","custom-vnet","tls-failed"):
+        for scenario in ("unapproved","unreviewed","private-image","broad-firewall","missing-job-ips","custom-vnet","express-environment","tls-failed"):
             with self.subTest(scenario=scenario):
                 result,calls=self.run_release(scenario)
                 self.assertNotEqual(result.returncode,0,result.stderr)
