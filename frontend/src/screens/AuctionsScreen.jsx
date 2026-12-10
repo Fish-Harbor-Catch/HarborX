@@ -18,7 +18,7 @@ export function AuctionsScreen({
   const { t } = useLanguage();
 
   const visibleLots = lots.filter(
-    (l) => role === "admin" || !["pending", "cancelled"].includes(l.status),
+    (l) => role === "admin" || !["pending", "cancelled", "rejected"].includes(l.status),
   );
 
   return (

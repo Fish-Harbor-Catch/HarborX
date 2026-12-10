@@ -1,0 +1,51 @@
+name: CI
+on:
+  pull_request:
+    branches: [sprint-2-dev, main]
+  push:
+    branches: [sprint-2-dev, main]
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        # Match compose.yaml; local PostgreSQL 18 is also supported.
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: harborx_test
+          POSTGRES_USER: harborx_ci
+          POSTGRES_PASSWORD: ci-only-disposable-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U harborx_ci -d harborx_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Frontend and embedded backend tests
+        run: npm test
+      - name: Isolated PostgreSQL integration tests
+        run: npm run test:postgres
+        env:
+          TEST_DATABASE_URL: postgresql://harborx_ci:ci-only-disposable-password@localhost:5432/harborx_test
+      - name: Frontend production build
+        run: npm run build
+      - name: Docker production builds
+        run: |
+          docker build --tag harborx:ci .
+          docker build --file backend/Dockerfile --tag harborx-backend:ci .

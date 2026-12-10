@@ -23,7 +23,7 @@ const db = await createDatabase();
 try {
   const u = d.data;
   await db.query(
-    "INSERT INTO users(id,name,email,password_hash,role,verified) VALUES($1,$2,$3,$4,'admin',TRUE)",
+    "INSERT INTO users(id,name,email,password_hash,role,verified,verification_status) VALUES($1,$2,$3,$4,'admin',TRUE,'verified')",
     [randomUUID(), u.name, u.email, hashPassword(u.password)],
   );
   console.log(`Admin created: ${u.email}`);

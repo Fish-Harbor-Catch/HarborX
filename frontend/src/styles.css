@@ -385,8 +385,13 @@ label > small {
   background: #fff2d9;
   color: #b48731;
 }
+.badge.rejected {
+  background: #fbe4e7;
+  color: #bd3c4a;
+}
 .badge.overdue,
 .badge.cancelled,
+.badge.rejected,
 .badge.outbid {
   background: #fce9e8;
   color: #c25f59;

@@ -36,7 +36,7 @@ Requirements: Node.js >= 22
 
 ```bash
 # Install dependencies
-npm install
+npm ci
 
 # Start both backend and frontend concurrently
 npm run dev
@@ -55,6 +55,7 @@ To display a support email on the public Contact Us page, set
 
 ## Documentation
 
+- [Database Migrations, PostgreSQL Tests & CI](docs/DATABASE.md)
 - [Docker & Containerization Guide](docs/DOCKER.md)
 - [Backend API Specification](docs/API.md)
 - [Demonstration & Account Guide](docs/DEMO-GUIDE.md)

@@ -13,6 +13,37 @@ import { LanguageSwitcher, useLanguage } from "../i18n.jsx";
  */
 export function SettingsScreen({ user, onUser, run, busy = false }) {
   const { lang, t } = useLanguage();
+  const [showPasswords, setShowPasswords] = useState(false);
+  const [passwordError, setPasswordError] = useState("");
+  const [passwordSuccess, setPasswordSuccess] = useState(false);
+  const handlePassword = async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const data = new FormData(form);
+    const current = data.get("current_password");
+    const next = data.get("new_password");
+    setPasswordError("");
+    setPasswordSuccess(false);
+    if (next.length < 12 || next.length > 128) {
+      setPasswordError(t("password_length_error", "Use 12 to 128 characters."));
+      return;
+    }
+    if (next !== data.get("confirm_password")) {
+      setPasswordError(t("password_mismatch", "New passwords do not match."));
+      return;
+    }
+    if (next === current) {
+      setPasswordError(t("password_same", "Choose a different password."));
+      return;
+    }
+    try {
+      await api("/auth/password", { method: "PATCH", body: { current_password: current, new_password: next } });
+      form.reset();
+      setPasswordSuccess(true);
+    } catch (error) {
+      setPasswordError(error.status === 403 ? t("password_wrong", "Current password is incorrect.") : t("password_failed", "Could not change password. Please try again."));
+    }
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -62,9 +93,10 @@ export function SettingsScreen({ user, onUser, run, busy = false }) {
               <strong>{user?.name}</strong>
               <small>
                 {roleLabel} ·{" "}
-                {user?.verified
-                  ? t("settings_verified", "Verified")
-                  : t("settings_unverified", "Awaiting verification")}
+                {t(
+                  `status_${user?.verification_status || (user?.verified ? "verified" : "pending")}`,
+                  user?.verification_status || (user?.verified ? "Verified" : "Awaiting verification"),
+                )}
               </small>
             </div>
           </div>

@@ -24,6 +24,8 @@ export function UsersScreen({ users = [], run, busy = false }) {
   const filteredUsers = users.filter((u) =>
     `${u.name} ${u.email}`.toLowerCase().includes(search.toLowerCase()),
   );
+  const verificationStatus = (u) =>
+    u.verification_status || (u.verified ? "verified" : "pending");
 
   return (
     <>
@@ -80,12 +82,14 @@ export function UsersScreen({ users = [], run, busy = false }) {
                       </div>
                     </td>
                     <td className="capitalize">
-                      {lang !== "en" ? t(`role_${u.role}`, ROLES_LABEL[u.role] || u.role) : (ROLES_LABEL[u.role] || u.role)}
+                      {u.role === "admin" && u.auction_operator
+                        ? t("role_auction_officer", "Harbor Auction Officer")
+                        : t(`role_${u.role}`, ROLES_LABEL[u.role] || u.role)}
                     </td>
                     <td>{u.phone || "—"}</td>
                     <td>
-                      <Badge status={u.verified ? "verified" : "pending"}>
-                        {u.verified ? t("status_verified", "Verified") : t("status_unverified", "Unverified")}
+                      <Badge status={verificationStatus(u)}>
+                        {t(`status_${verificationStatus(u)}`, verificationStatus(u))}
                       </Badge>
                     </td>
                     <td>
@@ -95,7 +99,7 @@ export function UsersScreen({ users = [], run, busy = false }) {
                     </td>
                     <td>
                       <div className="table-actions">
-                        {u.role === "buyer" && !u.verified && (
+                        {u.role === "buyer" && verificationStatus(u) !== "verified" && (
                           <Button
                             size="sm"
                             variant="primary"
@@ -105,13 +109,45 @@ export function UsersScreen({ users = [], run, busy = false }) {
                                 () =>
                                   api(`/users/${u.id}`, {
                                     method: "PATCH",
-                                    body: { verified: true },
+                                    body: { verification_status: "verified" },
                                   }),
                                 t("user_verified_toast", "Buyer verified."),
                               )
                             }
                           >
                             {t("action_verify", "Verify")}
+                          </Button>
+                        )}
+                        {u.role === "buyer" && verificationStatus(u) !== "rejected" && (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            disabled={busy}
+                            onClick={() => run(
+                              () => api(`/users/${u.id}`, {
+                                method: "PATCH",
+                                body: { verification_status: "rejected" },
+                              }),
+                              t("user_rejected_toast", "Buyer verification rejected."),
+                            )}
+                          >
+                            {t("action_reject", "Reject")}
+                          </Button>
+                        )}
+                        {u.role === "buyer" && verificationStatus(u) !== "pending" && (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            disabled={busy}
+                            onClick={() => run(
+                              () => api(`/users/${u.id}`, {
+                                method: "PATCH",
+                                body: { verification_status: "pending" },
+                              }),
+                              t("user_reset_verification_toast", "Buyer verification reset to pending."),
+                            )}
+                          >
+                            {t("action_reset", "Reset")}
                           </Button>
                         )}
                         {u.role !== "admin" && (

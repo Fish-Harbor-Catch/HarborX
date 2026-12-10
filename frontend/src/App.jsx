@@ -443,6 +443,9 @@ function HarborApp() {
       </>
     );
   const role = user.role,
+    buyerVerified = user.verification_status
+      ? user.verification_status === "verified"
+      : user.verified,
     own = lots.filter((l) => l.seller_id === user.id),
     visible = role === "seller" ? own : lots,
     live = lots.filter(
@@ -481,7 +484,7 @@ function HarborApp() {
           {
             label: t("overview_stat_registered_users", "Registered users"),
             value: users.length,
-            sub: `${users.filter((u) => u.role === "buyer" && !u.verified).length} ${t("overview_stat_registered_users_sub", "{count} buyers awaiting verification").replace("{count}", "").trim()}`,
+            sub: `${users.filter((u) => u.role === "buyer" && (u.verification_status || (u.verified ? "verified" : "pending")) === "pending").length} ${t("overview_stat_registered_users_sub", "{count} buyers awaiting verification").replace("{count}", "").trim()}`,
             icon: Users,
             color: "purple",
           },
@@ -573,7 +576,7 @@ function HarborApp() {
           onCloseSidebar={() => setSidebar(false)}
           liveCount={live.length}
           hasUnverifiedBuyers={users.some(
-            (u) => u.role === "buyer" && !u.verified,
+            (u) => u.role === "buyer" && (u.verification_status || (u.verified ? "verified" : "pending")) === "pending",
           )}
           online={online}
           hasUnreadEvents={events.length > 0}
@@ -582,7 +585,9 @@ function HarborApp() {
             navigate(`${pagePath(role, "overview")}#auction-rules`)
           }
           demo={demo}
-          rolesLabel={rolesLabel}
+          rolesLabel={{ ...rolesLabel, admin: user.auction_operator
+            ? t("role_auction_officer", "Harbor Auction Officer")
+            : t("role_admin", "Admin") }}
           alerts={
             <>
               {!online && (
@@ -1389,7 +1394,7 @@ function LotModal({ id, user, close, run, busy, onEdit, toast, online }) {
                       "Accepted bids are final and cannot be withdrawn.",
                     )}
                   </small>
-                  {!user.verified && (
+                  {!buyerVerified && (
                     <div className="alert warning" style={{ margin: "8px 0" }}>
                       <ShieldCheck size={18} />
                       <span>
@@ -1408,12 +1413,12 @@ function LotModal({ id, user, close, run, busy, onEdit, toast, online }) {
                   )}
                   <button
                     className="btn primary full"
-                    disabled={busy || !user.verified || !online}
+                    disabled={busy || !buyerVerified || !online}
                   >
                     <Gavel size={17} />
                     {busy
                       ? t("action_submitting", "Submitting…")
-                      : user.verified
+                      : buyerVerified
                         ? t("action_place_bid", "Place bid")
                         : t(
                             "lot_modal_verification_required",
@@ -1523,11 +1528,17 @@ function LotModal({ id, user, close, run, busy, onEdit, toast, online }) {
                 )}
                 {l.cancel_reason && (
                   <div className="alert warning">
-                    {t(
-                      "lot_modal_cancellation_reason",
-                      "Cancellation reason: {reason}",
-                      { reason: l.cancel_reason },
-                    )}
+                    {l.status === "rejected"
+                      ? t(
+                          "lot_modal_rejection_reason",
+                          "Rejection reason: {reason}",
+                          { reason: l.cancel_reason },
+                        )
+                      : t(
+                          "lot_modal_cancellation_reason",
+                          "Cancellation reason: {reason}",
+                          { reason: l.cancel_reason },
+                        )}
                   </div>
                 )}
                 {owner && l.status === "pending" && (
@@ -1544,7 +1555,23 @@ function LotModal({ id, user, close, run, busy, onEdit, toast, online }) {
                   </div>
                 )}
                 {admin &&
-                  !["closed", "unsold", "cancelled"].includes(l.status) && (
+  user.auction_operator &&
+  !["closed", "unsold", "cancelled", "rejected"].includes(l.status) && (
+                      <div className="manager-actions">
+                          <button
+                          className="btn danger-outline"
+                           disabled={busy}
+                            onClick={() => setAction("reject")}
+                                  >
+                             <X size={16} />
+                               {t("action_reject_catch", "Reject catch")}
+                              </button>
+                                </div>
+                                 )}
+
+                  {admin &&
+                    user.auction_operator &&
+                     !["closed", "unsold", "cancelled", "rejected"].includes(l.status) && (
                     <section className="manager-panel">
                       <div className="section-heading">
                         <div>
@@ -1642,13 +1669,24 @@ function LotModal({ id, user, close, run, busy, onEdit, toast, online }) {
                             {t("action_finalize_auction", "Finalize auction")}
                           </button>
                         )}
-                        <button
-                          className="btn danger-outline"
-                          disabled={busy}
-                          onClick={() => setAction("cancel")}
-                        >
-                          {t("action_cancel_lot", "Cancel lot")}
-                        </button>
+                        {l.status === "pending" ? (
+                          <button
+                            className="btn danger-outline"
+                            disabled={busy}
+                            onClick={() => setAction("reject")}
+                          >
+                            <X size={16} />
+                            {t("action_reject_catch", "Reject catch")}
+                          </button>
+                        ) : (
+                          <button
+                            className="btn danger-outline"
+                            disabled={busy}
+                            onClick={() => setAction("cancel")}
+                          >
+                            {t("action_cancel_lot", "Cancel lot")}
+                          </button>
+                        )}
                       </div>
                       {active && (
                         <p className="muted small-text">
@@ -1844,7 +1882,7 @@ function LotModal({ id, user, close, run, busy, onEdit, toast, online }) {
                   const body =
                     action === "arrival"
                       ? { actual_weight: Number(weight) }
-                      : action === "cancel"
+                      : action === "cancel" || action === "reject"
                         ? { reason }
                         : {};
                   await mutate(
@@ -1854,6 +1892,8 @@ function LotModal({ id, user, close, run, busy, onEdit, toast, online }) {
                       ? "Arrival and weight verified."
                       : action === "cancel"
                         ? "Lot cancelled."
+                        : action === "reject"
+                          ? "Catch rejected."
                         : action === "close"
                           ? "Auction finalized."
                           : "Round ended.",
@@ -1869,6 +1909,10 @@ function LotModal({ id, user, close, run, busy, onEdit, toast, online }) {
                           "Confirm catch arrival",
                         ),
                         cancel: t("lot_modal_action_cancel", "Cancel this lot"),
+                        reject: t(
+                          "lot_modal_action_reject",
+                          "Reject this catch",
+                        ),
                         "end-round": t(
                           "lot_modal_action_end_round",
                           "End the current round?",
@@ -1930,6 +1974,21 @@ function LotModal({ id, user, close, run, busy, onEdit, toast, online }) {
                     />
                   </label>
                 )}
+                {action === "reject" && (
+                  <label>
+                    {t(
+                      "lot_modal_reject_reason_label",
+                      "Reason for rejection",
+                    )}
+                    <textarea
+                      required
+                      minLength={5}
+                      maxLength={500}
+                      value={reason}
+                      onChange={(e) => setReason(e.target.value)}
+                    />
+                  </label>
+                )}
                 {action === "close" && (
                   <p>
                     {l.highest_bid
@@ -1959,7 +2018,7 @@ function LotModal({ id, user, close, run, busy, onEdit, toast, online }) {
                   </p>
                 )}
                 <button
-                  className={`btn ${action === "cancel" ? "danger-solid" : "primary"}`}
+                  className={`btn ${["cancel", "reject"].includes(action) ? "danger-solid" : "primary"}`}
                   disabled={busy}
                 >
                   {busy
