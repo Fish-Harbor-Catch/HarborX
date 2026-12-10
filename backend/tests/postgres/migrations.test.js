@@ -83,7 +83,7 @@ test("PostgreSQL: startup and records persist across pool reconnects", async () 
     assert.equal((await db.query("SELECT * FROM users")).rows.length, 1);
     assert.equal(
       (await db.query("SELECT * FROM schema_migrations")).rows.length,
-      5,
+      6,
     );
   } finally {
     await db?.close();

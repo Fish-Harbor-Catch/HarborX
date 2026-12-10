@@ -239,7 +239,7 @@ export function createApp(
     fail(
       user.role !== "admin" &&
         lot.seller_id !== user.id &&
-        ["pending", "cancelled"].includes(lot.status),
+        ["pending", "cancelled", "rejected"].includes(lot.status),
       403,
       "This lot is not published.",
     );
