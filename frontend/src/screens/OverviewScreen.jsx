@@ -12,10 +12,10 @@ import { EmptyState } from "../components/ui/EmptyState.jsx";
 import { ActivityList } from "../components/domain/index.js";
 import { money } from "../api.js";
 import { useLanguage } from "../i18n.jsx";
+import { AuctionRules } from "./AuctionRules.jsx";
 
 /** Operational overview; every metric and listing comes from authenticated API data. */
 export function OverviewScreen({
-  user,
   role = "seller",
   stats = [],
   own = [],
@@ -41,7 +41,7 @@ export function OverviewScreen({
   return (
     <>
       <PageHeader>
-        <PageTitle description={user?.name}>{title}</PageTitle>
+        <PageTitle>{title}</PageTitle>
         <PageActions>
           {role === "seller" ? (
             <Button
@@ -70,7 +70,7 @@ export function OverviewScreen({
               </div>
             </div>
             <strong>{value}</strong>
-            <small>{sub}</small>
+            {sub && <small>{sub}</small>}
           </Card>
         ))}
       </section>
@@ -177,10 +177,6 @@ export function OverviewScreen({
           ) : (
             <EmptyState
               title={t("list_empty_title", "No catches found")}
-              text={t(
-                "list_empty_desc",
-                "Try another filter, or check back when new catches arrive.",
-              )}
             />
           )}
         </Card>
@@ -201,6 +197,7 @@ export function OverviewScreen({
           </Button>
         </Card>
       </div>
+      <AuctionRules />
     </>
   );
 }

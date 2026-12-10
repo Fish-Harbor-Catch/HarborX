@@ -1,18 +1,18 @@
 import React from "react";
-import { Link } from "react-router";
-import { Icon } from "./Common.jsx";
-export default function ServiceCard({ service, index }) {
+export default function ServiceCard({ service }) {
   return (
-    <Link className="service-card" to="/#how-it-works">
-      <span className="service-icon">
-        <Icon name={service.icon} size={27} />
-      </span>
-      <span className="card-number">0{index + 1}</span>
-      <h3>{service.title}</h3>
-      <p>{service.text}</p>
-      <span className="text-link">
-        How it works <Icon name="ArrowUpRight" size={18} />
-      </span>
-    </Link>
+    <article className="service-card">
+      <img
+        className="service-photo"
+        src={service.photo}
+        alt=""
+        loading="lazy"
+        decoding="async"
+      />
+      <div className="service-copy">
+        <h2>{service.title}</h2>
+        <p>{service.text}</p>
+      </div>
+    </article>
   );
 }

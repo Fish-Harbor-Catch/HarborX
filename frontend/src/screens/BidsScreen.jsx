@@ -1,9 +1,9 @@
 import React from "react";
-import { Gavel, ArrowUpRight } from "lucide-react";
+import { ArrowUpRight } from "lucide-react";
+import { Link } from "react-router";
 import {
   PageHeader,
   PageTitle,
-  PageDescription,
 } from "../components/ui/PageContainer.jsx";
 import { Card, CardHeader } from "../components/ui/Card.jsx";
 import { Badge } from "../components/ui/Badge.jsx";
@@ -23,10 +23,7 @@ export function BidsScreen({ bids = [], user, onSelectLot }) {
   return (
     <>
       <PageHeader>
-        <PageTitle
-          eyebrow={t("bids_eyebrow", "BUYER PORTAL")}
-          description={t("bids_desc", "Active and completed bids placed from your account.")}
-        >
+        <PageTitle>
           {t("bids_title", "My bids")}
         </PageTitle>
       </PageHeader>
@@ -37,7 +34,9 @@ export function BidsScreen({ bids = [], user, onSelectLot }) {
             <h2>
               {t("bids_history_heading", "Your bid history")} <span className="count">{bids.length}</span>
             </h2>
-            <p>{t("bids_history_sub", "Accepted bids are binding and cannot be withdrawn.")}</p>
+            {bids.length > 0 && (
+              <p>{t("bids_history_sub", "Accepted bids are binding and cannot be withdrawn.")}</p>
+            )}
           </div>
         </CardHeader>
 
@@ -116,9 +115,8 @@ export function BidsScreen({ bids = [], user, onSelectLot }) {
           </div>
         ) : (
           <EmptyState
-            icon={Gavel}
             title={t("bids_empty_title", "No bids placed yet")}
-            text={t("bids_empty_desc", "Explore live auctions to place your first bid.")}
+            action={<Link className="text-btn" to="/buyer/auctions">{t("action_explore_auctions", "View auctions")}</Link>}
           />
         )}
       </Card>

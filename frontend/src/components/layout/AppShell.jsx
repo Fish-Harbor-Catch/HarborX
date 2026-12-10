@@ -103,7 +103,7 @@ export function AppShell({
 
         {modals}
 
-        {showPwaStatus && (pwaStatusComponent || <PwaStatus />)}
+        {showPwaStatus && (pwaStatusComponent || <PwaStatus quiet />)}
       </div>
 
       <MobileNavigation

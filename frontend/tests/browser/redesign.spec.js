@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { DEMO_PASSWORD } from "../../../backend/src/seed.js";
+import { testOrigin } from "../test-origin.mjs";
 
 async function navigate(page, name) {
   if (page.viewportSize().width <= 760) {
@@ -20,6 +21,12 @@ for (const width of [375, 768, 1440]) {
       await page.setViewportSize({ width, height: 900 });
       const pageErrors = [];
       page.on("pageerror", (error) => pageErrors.push(error.message));
+      const productionBuyer = role === "buyer" && width === 1440;
+      if (productionBuyer) {
+        await page.route("**/api/health", (route) =>
+          route.fulfill({ json: { status: "ok", demo: false } }),
+        );
+      }
       await page.goto("/login");
       await expect(
         page.getByRole("heading", { name: "Sign in to HarborX" }),
@@ -28,10 +35,15 @@ for (const width of [375, 768, 1440]) {
       await page.getByLabel("Password", { exact: true }).fill(DEMO_PASSWORD);
       await page.getByRole("button", { name: "Sign in", exact: true }).click();
       await expect(page.locator("#main-content h1")).toBeVisible();
-      await expect(page.locator(".demo-ribbon")).toContainText(
-        "Sample environment",
-      );
+      const ribbon = page.locator(".demo-ribbon");
+      if (productionBuyer) await expect(ribbon).toHaveCount(0);
+      else await expect(ribbon).toContainText("Sample environment");
       await expect(page.locator(".hero-banner")).toHaveCount(0);
+      await expect(
+        page
+          .locator("#main-content")
+          .getByRole("heading", { name: "Auction rules" }),
+      ).toBeVisible();
       await page.screenshot({
         path: testInfo.outputPath(`${role}-overview-${width}.png`),
         fullPage: true,
@@ -46,12 +58,35 @@ for (const width of [375, 768, 1440]) {
       for (const name of pages) {
         await navigate(page, name);
         await expect(page.locator("#main-content h1")).toBeVisible();
+        if (role === "buyer" && name === "Auctions") {
+          await expect(page.locator(".lot-card").first()).toBeVisible();
+          const samples = page.locator(".lot-sample-photo img");
+          await expect(samples).toHaveCount(5);
+          for (const image of await samples.all()) {
+            await image.scrollIntoViewIfNeeded();
+            await image.evaluate((photo) => photo.decode());
+          }
+        }
         expect(
           await page.evaluate(
             () => document.documentElement.scrollWidth <= innerWidth + 1,
           ),
           name,
         ).toBe(true);
+      }
+
+      if (role === "buyer") {
+        await navigate(page, "Settings");
+        await expect(
+          page.getByRole("heading", { name: "Auction rules" }),
+        ).toHaveCount(0);
+        await navigate(page, "Overview");
+        await expect(
+          page.getByRole("button", { name: "Auction rules" }),
+        ).toHaveCount(0);
+        await expect(
+          page.getByRole("heading", { name: "Auction rules" }),
+        ).toBeVisible();
       }
 
       if (role === "seller") {
@@ -129,7 +164,7 @@ test("online seller to admin to buyer auction and payment workflow", async ({
     const pages = {};
     for (const role of ["seller", "admin", "buyer"]) {
       const c = await browser.newContext({
-        baseURL: "http://127.0.0.1:4173",
+        baseURL: testOrigin,
         viewport: { width: 1440, height: 900 },
       });
       contexts.push(c);

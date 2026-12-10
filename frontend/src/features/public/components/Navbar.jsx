@@ -2,22 +2,15 @@ import React, { useEffect, useRef, useState } from "react";
 import { Link, NavLink, useLocation } from "react-router";
 import { Brand, Icon } from "./Common.jsx";
 import { useLanguage } from "../language.js";
-export const navigation = [
-  ["/", 0],
-  ["/#services", 1],
-  ["/#gallery", 2],
-  ["/#about", 3],
-  ["/#contact", 4],
-  ["/#how-it-works", 5],
-];
-export default function Navbar() {
-  const { language, setLanguage, nav } = useLanguage();
+import { PUBLIC_PATHS } from "../routes.js";
+export default function Navbar({ dark, toggleTheme }) {
+  const { language, setLanguage, nav, darkModeLabel } = useLanguage();
   const [open, setOpen] = useState(false);
   const toggle = useRef(null);
-  const { pathname, hash } = useLocation();
+  const { pathname } = useLocation();
   useEffect(() => {
     setOpen(false);
-  }, [pathname, hash]);
+  }, [pathname]);
   useEffect(() => {
     if (!open) return;
     function close(e) {
@@ -30,10 +23,10 @@ export default function Navbar() {
     return () => window.removeEventListener("keydown", close);
   }, [open]);
   return (
-    <header className="site-header">
+    <header className="site-header" lang={language}>
       <div className="nav-wrap">
         <div className="nav-brand">
-          <Brand />
+          <Brand light={dark} />
           <label className="language-select">
             <Icon name="Globe2" size={15} />
             <span className="sr-only">Website language</span>
@@ -47,6 +40,16 @@ export default function Navbar() {
               <option value="ta">தமிழ்</option>
             </select>
           </label>
+          <button
+            type="button"
+            className="theme-toggle"
+            aria-label={darkModeLabel}
+            title={darkModeLabel}
+            aria-pressed={dark}
+            onClick={toggleTheme}
+          >
+            <Icon name={dark ? "Sun" : "Moon"} size={19} />
+          </button>
         </div>
         <button
           ref={toggle}
@@ -63,18 +66,18 @@ export default function Navbar() {
           className={`navigation ${open ? "is-open" : ""}`}
         >
           <nav aria-label="Main navigation">
-            {navigation.map(([path, index]) => (
-              <Link
-                key={path}
-                to={path}
-                aria-current={pathname + hash === path ? "location" : undefined}
-              >
+            {PUBLIC_PATHS.map((path, index) => (
+              <NavLink key={path} to={path} end onClick={() => setOpen(false)}>
                 {nav[index]}
-              </Link>
+              </NavLink>
             ))}
           </nav>
           <div className="nav-actions">
-            <Link className="talk-link" to="/#contact">
+            <Link
+              className="talk-link"
+              to="/contact"
+              onClick={() => setOpen(false)}
+            >
               <Icon name="Phone" size={14} />
               {nav[6]}
             </Link>

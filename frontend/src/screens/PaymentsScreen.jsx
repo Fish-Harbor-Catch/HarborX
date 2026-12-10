@@ -1,9 +1,8 @@
 import React, { useState } from "react";
-import { Wallet, ArrowUpRight } from "lucide-react";
+import { ArrowUpRight } from "lucide-react";
 import {
   PageHeader,
   PageTitle,
-  PageDescription,
 } from "../components/ui/PageContainer.jsx";
 import { Card, CardHeader } from "../components/ui/Card.jsx";
 import { Badge } from "../components/ui/Badge.jsx";
@@ -38,20 +37,10 @@ export function PaymentsScreen({ invoices = [], role = "seller", onOpen }) {
     0,
   );
 
-  const eyebrow =
-    role === "admin"
-      ? t("overview_eyebrow_admin", "HARBOR OPERATIONS")
-      : role === "seller"
-        ? t("overview_eyebrow_seller", "SELLER PORTAL")
-        : t("overview_eyebrow_buyer", "BUYER PORTAL");
-
   return (
     <>
       <PageHeader>
-        <PageTitle
-          eyebrow={eyebrow}
-          description={t("payments_desc", "Auction invoices, payment receipts, and balance settlement.")}
-        >
+        <PageTitle>
           {t("payments_title", "Payments")}
         </PageTitle>
       </PageHeader>
@@ -60,17 +49,14 @@ export function PaymentsScreen({ invoices = [], role = "seller", onOpen }) {
         <Card variant="stat">
           <span className="muted">{t("payments_stat_total_value", "Total invoice value")}</span>
           <strong>LKR {money(totalFinalPrice)}</strong>
-          <small>{t("payments_stat_total_value_sub", "Recorded auction sales")}</small>
         </Card>
         <Card variant="stat">
           <span className="muted">{t("payments_stat_recorded", "Payments recorded")}</span>
           <strong>LKR {money(totalPaidAmount)}</strong>
-          <small>{t("payments_stat_recorded_sub", "Cash and bank references")}</small>
         </Card>
         <Card variant="stat">
           <span className="muted">{t("payments_stat_balance", "Outstanding balance")}</span>
           <strong>LKR {money(totalBalance)}</strong>
-          <small>{t("payments_stat_balance_sub", "Awaiting buyer payment")}</small>
         </Card>
       </div>
 
@@ -78,11 +64,9 @@ export function PaymentsScreen({ invoices = [], role = "seller", onOpen }) {
         <CardHeader>
           <div>
             <h2>{t("payments_invoices_heading", "Auction invoices")}</h2>
-            <p>
-              {role === "admin"
-                ? t("payments_invoices_sub_admin", "Select an invoice to record a received payment.")
-                : t("payments_invoices_sub_general", "Payments are confirmed and recorded by the auction manager.")}
-            </p>
+            {role === "admin" && shown.length > 0 && (
+              <p>{t("payments_invoices_sub_admin", "Select an invoice to record a received payment.")}</p>
+            )}
           </div>
           <select
             aria-label="Filter invoices"
@@ -161,9 +145,7 @@ export function PaymentsScreen({ invoices = [], role = "seller", onOpen }) {
           </div>
         ) : (
           <EmptyState
-            icon={Wallet}
             title={t("payments_empty_title", "No matching invoices")}
-            text={t("payments_empty_desc", "Completed sales and their payment records will appear here.")}
           />
         )}
       </Card>

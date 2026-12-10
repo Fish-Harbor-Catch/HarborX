@@ -7,17 +7,15 @@ export const photos = [
   {
     src: "/public-home/images/matara-harbor.jpg",
     alt: "Colorful fishing boats moored in Matara harbor, Sri Lanka",
-    title: "A harbor full of possibility",
+    title: "Fishing boats in Matara",
     location: "Matara, Southern coast",
-    category: "Harbor life",
     position: "50% 55%",
   },
   {
     src: "/public-home/images/arugam-coast.jpg",
     alt: "Fishing boats along the turquoise shore at Arugam Bay, Sri Lanka",
-    title: "Where every journey begins",
+    title: "Boats on the shore",
     location: "Arugam Bay, Eastern coast",
-    category: "Harbor life",
     position: "50% 50%",
   },
   {
@@ -25,15 +23,13 @@ export const photos = [
     alt: "A display of fresh fish and seafood at a market",
     title: "Fresh from the sea",
     location: "Seafood market · illustrative",
-    category: "The catch",
     position: "50% 50%",
   },
   {
     src: "/public-home/images/stilt-fishermen.jpg",
     alt: "Sri Lankan stilt fishermen working above the ocean",
-    title: "Knowledge passed through generations",
+    title: "Traditional stilt fishing",
     location: "Sri Lanka, Southern coast",
-    category: "Our traditions",
     position: "50% 45%",
   },
 ];
@@ -63,70 +59,69 @@ export const heroPhotos = [
 ];
 export const services = [
   {
-    icon: "Fish",
-    title: "Digital catch registration",
-    text: "Give every catch a clear beginning. Record species, quantities and boat details in one organized place.",
+    photo: "/public-home/images/fresh-catch.jpg",
+    title: "Record a catch",
+    text: "Sellers can enter the species, weight, harbor and boat details before submitting a catch for review.",
   },
   {
-    icon: "Gavel",
-    title: "Online fish auctions",
-    text: "Bring sellers and buyers together through an accessible, transparent auction experience.",
+    photo: "/public-home/images/matara-harbor.jpg",
+    title: "Run an auction",
+    text: "Harbor officers can approve catches, start bidding rounds and confirm the result after the catch arrives.",
   },
   {
-    icon: "Store",
-    title: "Buyer marketplace",
-    text: "Discover available catches, compare lots and find the seafood that fits your business.",
+    photo: "/public-home/images/fish-market.jpg",
+    title: "Browse lots and bid",
+    text: "Buyers can compare available fish lots by species, weight and price. Verified buyers can bid during an open round.",
   },
   {
-    icon: "ShieldCheck",
-    title: "Harbor verification",
-    text: "Keep a human checkpoint at the heart of a digital process, with review by a Harbor Auction Officer.",
+    photo: "/public-home/images/arugam-coast.jpg",
+    title: "Verify landed catches",
+    text: "A harbor officer checks a landed catch and records its actual weight before closing the auction.",
   },
   {
-    icon: "ReceiptText",
-    title: "Transaction tracking",
-    text: "Keep auction results, payments and collection records connected and easy to follow.",
+    photo: "/public-home/images/invoice-paperwork.jpg",
+    title: "Track invoices and payments",
+    text: "Sellers and winning buyers can see invoice balances and recorded payments for their lots.",
   },
   {
-    icon: "CloudOff",
-    title: "Offline catch drafts",
-    text: "Capture the details while you are at the harbor, even when connectivity is limited.",
+    photo: "/public-home/images/phone-by-the-sea.jpg",
+    title: "Save drafts offline",
+    text: "Sellers can save a catch draft when the connection drops and submit it after reconnecting.",
   },
 ];
 export const workflow = [
   [
-    "UserRoundPlus",
-    "Make your connection",
-    "A seller registers and adds their boat information.",
+    "Create an account",
+    "Sellers add boat details. Buyers need approval to bid.",
   ],
   [
-    "Fish",
     "Record the catch",
-    "Species, quantities and landing details are recorded.",
+    "Sellers enter the species, weight and landing details.",
   ],
+  ["Open an auction", "A harbor officer approves the catch and opens bidding."],
+  ["Place a bid", "Verified buyers bid while the round is open."],
+  ["Check the landed catch", "A harbor officer records the actual weight."],
   [
-    "Gavel",
-    "Open an auction",
-    "The seller makes the recorded catch available for auction.",
-  ],
-  [
-    "Store",
-    "Find the right buyer",
-    "Buyers browse available catches and place their bids.",
-  ],
-  [
-    "ShieldCheck",
-    "Verify at the harbor",
-    "The Harbor Auction Officer checks the landed catch.",
-  ],
-  [
-    "BadgeCheck",
     "Confirm the winner",
-    "The auction outcome and winning buyer are confirmed.",
+    "The harbor officer closes the auction and confirms the result.",
   ],
   [
-    "Handshake",
-    "Pay. Collect. Connect.",
-    "Payment and collection complete the journey.",
+    "Pay and collect",
+    "The winner checks their invoice and arranges pickup at the harbor.",
+  ],
+];
+
+export const auctionQuestions = [
+  [
+    "How do I get verified to bid?",
+    "Register as a buyer. A harbor manager must verify your account before you can place a bid.",
+  ],
+  [
+    "How are bids priced?",
+    "Bids are priced per kilogram. The first bid must meet the base price. A later bid must be at least the current highest bid plus the lot’s minimum increment.",
+  ],
+  [
+    "Where can I check a lot I won?",
+    "Open Won lots in your buyer workspace for auction results, then check Payments for your invoice and balance.",
   ],
 ];

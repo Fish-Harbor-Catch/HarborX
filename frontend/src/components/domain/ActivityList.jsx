@@ -1,5 +1,5 @@
 import React from "react";
-import { Wallet, Gavel, CheckCircle2, Fish, Activity } from "lucide-react";
+import { Wallet, Gavel, CheckCircle2, Fish } from "lucide-react";
 import { EmptyState } from "../ui/EmptyState.jsx";
 import { date } from "../../api.js";
 import { useLanguage } from "../../i18n.jsx";
@@ -14,9 +14,7 @@ export function ActivityList({ events }) {
   if (!events || events.length === 0) {
     return (
       <EmptyState
-        icon={Activity}
-        title={t("activity_empty_title", "A fresh start")}
-        text={t("activity_empty_desc", "Your workspace activity will appear here.")}
+        title={t("activity_empty_title", "No activity yet")}
       />
     );
   }

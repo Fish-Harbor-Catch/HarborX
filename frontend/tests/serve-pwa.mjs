@@ -4,9 +4,10 @@ import { createApp } from "../../backend/src/app.js";
 import { seedDemo } from "../../backend/src/seed.js";
 import express from "express";
 import { readFile } from "node:fs/promises";
+import { testOrigin, testPort } from "./test-origin.mjs";
 process.env.NODE_ENV = "development";
 process.env.DEMO_SEED = "true";
-process.env.CLIENT_ORIGIN = "http://127.0.0.1:4173";
+process.env.CLIENT_ORIGIN = testOrigin;
 const db = await createDatabase({ url: null, memory: true });
 await seedDemo(db);
 const app = express();
@@ -40,7 +41,7 @@ app.get("/sw.js", async (req, res) => {
     .send(`${worker}\n// Test deployment revision: ${workerVersion}\n`);
 });
 app.use(createApp(db, { testing: true }));
-const server = app.listen(4173, "127.0.0.1");
+const server = app.listen(testPort, "127.0.0.1");
 for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => {
   server.close(async () => { await db.close(); process.exit(0); });
 });

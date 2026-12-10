@@ -290,6 +290,53 @@ test("offline catch retry is idempotent and pending catches remain private", asy
     403,
   );
 });
+test("only uploaded catch photos are served, with their lot's visibility", async () => {
+  const lot = await freshLot();
+  const path = `/api/lots/${lot.id}`;
+  const photo = {
+    mime_type: "image/png",
+    data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j1ioAAAAASUVORK5CYII=",
+  };
+  await seller.get(`${path}/photo`).expect(404);
+  await seller
+    .patch(path)
+    .send({ ...catchData(), photo })
+    .expect(200);
+  const initial = await seller.get(path).expect(200);
+  assert.ok(initial.body.lot.photo_version);
+  assert.equal(initial.body.lot.photo, undefined);
+  await buyer.get(`${path}/photo`).expect(403);
+  await request(app).get(`${path}/photo`).expect(401);
+  const uploaded = await seller.get(`${path}/photo`).expect(200);
+  assert.equal(uploaded.headers["content-type"], "image/png");
+  assert.deepEqual(uploaded.body, Buffer.from(photo.data, "base64"));
+  await seller
+    .patch(path)
+    .send({ ...catchData(), photo: { ...photo, mime_type: "image/jpeg" } })
+    .expect(400);
+  await seller.patch(path).send(catchData()).expect(200);
+  const preserved = await seller.get(path).expect(200);
+  assert.equal(
+    preserved.body.lot.photo_version,
+    initial.body.lot.photo_version,
+  );
+  await seller
+    .patch(path)
+    .send({ ...catchData(), photo: null })
+    .expect(200);
+  await seller.get(`${path}/photo`).expect(404);
+  await seller
+    .patch(path)
+    .send({ ...catchData(), photo })
+    .expect(200);
+  await admin.post(`${path}/publish`).send({}).expect(200);
+  const published = await buyer.get("/api/lots").expect(200);
+  assert.ok(
+    published.body.lots.find((item) => item.id === lot.id).photo_version,
+  );
+  await buyer.get(`${path}/photo`).expect(200);
+});
+
 test("concurrent equal bids accept exactly one and retrying that bid creates no duplicate", async () => {
   const l = await liveLot();
   const k1 = randomUUID(),
@@ -614,6 +661,7 @@ test("only the manager can reject a pending catch, which stays hidden from buyer
   assert.equal(lot.status, "rejected");
   assert.equal(lot.cancel_reason, body.reason);
   assert.equal((await buyer.get(url)).status, 403);
+  await buyer.get(`${url}/photo`).expect(403);
   const visible = (await buyer.get("/api/lots")).body.lots;
   assert.ok(!visible.some((x) => x.id === l.id));
   assert.equal((await admin.post(`${url}/publish`).send({})).status, 409);

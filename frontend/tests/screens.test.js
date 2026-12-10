@@ -31,16 +31,46 @@ test("screens index.js barrel exports all 9 screen components", async () => {
     "utf8",
   );
 
-  assert.match(indexCode, /export\s+\{\s*OverviewScreen\s*\}\s+from\s+["']\.\/OverviewScreen\.jsx["']/);
-  assert.match(indexCode, /export\s+\{\s*AuctionsScreen\s*\}\s+from\s+["']\.\/AuctionsScreen\.jsx["']/);
-  assert.match(indexCode, /export\s+\{\s*CatchesScreen\s*\}\s+from\s+["']\.\/CatchesScreen\.jsx["']/);
-  assert.match(indexCode, /export\s+\{\s*BidsScreen\s*\}\s+from\s+["']\.\/BidsScreen\.jsx["']/);
-  assert.match(indexCode, /export\s+\{\s*WonLotsScreen\s*\}\s+from\s+["']\.\/WonLotsScreen\.jsx["']/);
-  assert.match(indexCode, /export\s+\{\s*PaymentsScreen\s*\}\s+from\s+["']\.\/PaymentsScreen\.jsx["']/);
-  assert.match(indexCode, /export\s+\{\s*UsersScreen\s*\}\s+from\s+["']\.\/UsersScreen\.jsx["']/);
-  assert.match(indexCode, /export\s+\{\s*ReportsScreen\s*\}\s+from\s+["']\.\/ReportsScreen\.jsx["']/);
-  assert.match(indexCode, /export\s+\{\s*ActivityScreen\s*\}\s+from\s+["']\.\/ActivityScreen\.jsx["']/);
-  assert.match(indexCode, /export\s+\{\s*SettingsScreen\s*\}\s+from\s+["']\.\/SettingsScreen\.jsx["']/);
+  assert.match(
+    indexCode,
+    /export\s+\{\s*OverviewScreen\s*\}\s+from\s+["']\.\/OverviewScreen\.jsx["']/,
+  );
+  assert.match(
+    indexCode,
+    /export\s+\{\s*AuctionsScreen\s*\}\s+from\s+["']\.\/AuctionsScreen\.jsx["']/,
+  );
+  assert.match(
+    indexCode,
+    /export\s+\{\s*CatchesScreen\s*\}\s+from\s+["']\.\/CatchesScreen\.jsx["']/,
+  );
+  assert.match(
+    indexCode,
+    /export\s+\{\s*BidsScreen\s*\}\s+from\s+["']\.\/BidsScreen\.jsx["']/,
+  );
+  assert.match(
+    indexCode,
+    /export\s+\{\s*WonLotsScreen\s*\}\s+from\s+["']\.\/WonLotsScreen\.jsx["']/,
+  );
+  assert.match(
+    indexCode,
+    /export\s+\{\s*PaymentsScreen\s*\}\s+from\s+["']\.\/PaymentsScreen\.jsx["']/,
+  );
+  assert.match(
+    indexCode,
+    /export\s+\{\s*UsersScreen\s*\}\s+from\s+["']\.\/UsersScreen\.jsx["']/,
+  );
+  assert.match(
+    indexCode,
+    /export\s+\{\s*ReportsScreen\s*\}\s+from\s+["']\.\/ReportsScreen\.jsx["']/,
+  );
+  assert.match(
+    indexCode,
+    /export\s+\{\s*ActivityScreen\s*\}\s+from\s+["']\.\/ActivityScreen\.jsx["']/,
+  );
+  assert.match(
+    indexCode,
+    /export\s+\{\s*SettingsScreen\s*\}\s+from\s+["']\.\/SettingsScreen\.jsx["']/,
+  );
 });
 
 test("domain component files exist and export expected components", async () => {
@@ -49,12 +79,30 @@ test("domain component files exist and export expected components", async () => 
     "utf8",
   );
 
-  assert.match(domainIndex, /export\s+\{\s*LotCard\s*\}\s+from\s+["']\.\/LotCard\.jsx["']/);
-  assert.match(domainIndex, /export\s+\{\s*AuctionList\s*\}\s+from\s+["']\.\/AuctionList\.jsx["']/);
-  assert.match(domainIndex, /export\s+\{\s*ActivityList\s*\}\s+from\s+["']\.\/ActivityList\.jsx["']/);
-  assert.match(domainIndex, /export\s+\{\s*FishArt\s*\}\s+from\s+["']\.\/FishArt\.jsx["']/);
-  assert.match(domainIndex, /export\s+\{\s*HarborArt\s*\}\s+from\s+["']\.\/HarborArt\.jsx["']/);
-  assert.match(domainIndex, /export\s+\{\s*Timer\s*\}\s+from\s+["']\.\/Timer\.jsx["']/);
+  assert.match(
+    domainIndex,
+    /export\s+\{\s*LotCard\s*\}\s+from\s+["']\.\/LotCard\.jsx["']/,
+  );
+  assert.match(
+    domainIndex,
+    /export\s+\{\s*AuctionList\s*\}\s+from\s+["']\.\/AuctionList\.jsx["']/,
+  );
+  assert.match(
+    domainIndex,
+    /export\s+\{\s*ActivityList\s*\}\s+from\s+["']\.\/ActivityList\.jsx["']/,
+  );
+  assert.match(
+    domainIndex,
+    /export\s+\{\s*FishArt\s*\}\s+from\s+["']\.\/FishArt\.jsx["']/,
+  );
+  assert.match(
+    domainIndex,
+    /export\s+\{\s*HarborArt\s*\}\s+from\s+["']\.\/HarborArt\.jsx["']/,
+  );
+  assert.match(
+    domainIndex,
+    /export\s+\{\s*Timer\s*\}\s+from\s+["']\.\/Timer\.jsx["']/,
+  );
 });
 
 test("OverviewScreen.jsx includes operational headings, recent catches, stats, and pipeline", async () => {
@@ -91,7 +139,7 @@ test("AuctionsScreen.jsx and CatchesScreen.jsx integrate AuctionList and DraftPa
   assert.match(catchesCode, /AuctionList/);
   assert.match(catchesCode, /DraftPanel/);
   assert.match(catchesCode, /Register catch/);
-  assert.match(catchesCode, /FROM YOUR BOAT TO THE MARKET/);
+  assert.match(catchesCode, /My catches/);
 });
 
 test("BidsScreen.jsx and WonLotsScreen.jsx support bid history and won lots", async () => {
@@ -153,7 +201,7 @@ test("ReportsScreen.jsx includes turnover metrics, species volume, and harbor su
   assert.match(code, /Export CSV/);
 });
 
-test("ActivityScreen.jsx and SettingsScreen.jsx include timeline and codified harbor rules", async () => {
+test("Activity, Settings and Overview expose the timeline, profile and auction rules", async () => {
   const actCode = await readFile(
     new URL("../src/screens/ActivityScreen.jsx", import.meta.url),
     "utf8",
@@ -168,9 +216,18 @@ test("ActivityScreen.jsx and SettingsScreen.jsx include timeline and codified ha
   );
   assert.match(setCode, /Account profile/);
   assert.match(setCode, /Save changes/);
-  assert.match(setCode, /Auction rules/);
-  assert.match(setCode, /Prices are per kilogram/);
-  assert.match(setCode, /Offline drafts, online bidding/);
+  assert.doesNotMatch(setCode, /Auction rules/);
+  const overview = await readFile(
+    new URL("../src/screens/OverviewScreen.jsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(overview, /<AuctionRules \/>/);
+  const rules = await readFile(
+    new URL("../src/screens/AuctionRules.jsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(rules, /Prices are per kilogram/);
+  assert.match(rules, /Offline drafts, online bidding/);
 });
 
 test("App.jsx imports and integrates modernized screen components", async () => {

@@ -58,6 +58,7 @@ test("public and authentication surfaces use official full logos without changin
       path: testInfo.outputPath(`homepage-${width}.png`),
       animations: "disabled",
     });
+    await page.goto("/about");
     await page.locator(".site-footer .brand").scrollIntoViewIfNeeded();
     await logo(
       page.locator(".site-footer .logo-wordmark"),

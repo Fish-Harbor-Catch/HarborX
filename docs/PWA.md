@@ -172,7 +172,7 @@ npm run test:pwa
 tests. The browser suite serves the actual production shell and real Express
 API on isolated localhost:4173 with in-memory PGlite and public demo fixtures.
 It never opens the live embedded database or uses real account credentials.
-Do not run another service on test port 4173.
+If port 4173 is unavailable, set `HARBORX_TEST_PORT` to a free local port.
 
 Coverage includes manifest/icons, worker registration, public-only Cache Storage,
 offline reopening after closing a page, local unlock, legacy migration, draft
