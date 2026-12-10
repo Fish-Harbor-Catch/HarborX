@@ -90,9 +90,14 @@ class ContractTests(unittest.TestCase):
                 for key,value in f.items():Path(directory,key+'.json').write_text(json.dumps(value))
                 return c.network(directory)
             self.assertEqual(check(fixture()),['1.1.1.1','8.8.8.8'])
+            display_names=fixture()
+            for key in ('pg','app','job','environment'):
+                display_names[key]['location']='East Asia'
+            self.assertEqual(check(display_names),['1.1.1.1','8.8.8.8'])
             mutations=[('environment',lambda x:x['properties'].update(vnetConfiguration={'infrastructureSubnetId':'/vnet'})),
                        ('environment',lambda x:x['properties']['workloadProfiles'].append({'workloadProfileType':'D4'})),
                        ('pg',lambda x:x.update(version='16')),
+                       ('pg',lambda x:x.update(location='Southeast Asia')),
                        ('job',lambda x:x['properties'].update(environmentId='/other'))]
             for key,mutate in mutations:
                 f=fixture();mutate(f[key])

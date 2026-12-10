@@ -82,7 +82,7 @@ snapshot() {
   azapp show > "$RUNNER_TEMP/network/app.json"
   azjob show > "$RUNNER_TEMP/network/job.json"
   az postgres flexible-server show -g "$AZURE_RESOURCE_GROUP" -n "$PG_SERVER" -o json > "$RUNNER_TEMP/network/pg.json"
-  az postgres flexible-server firewall-rule list -g "$AZURE_RESOURCE_GROUP" -n "$PG_SERVER" -o json > "$RUNNER_TEMP/network/firewall.json"
+  az postgres flexible-server firewall-rule list -g "$AZURE_RESOURCE_GROUP" --server-name "$PG_SERVER" -o json > "$RUNNER_TEMP/network/firewall.json"
   az resource show --ids "$ENVIRONMENT_ID" -o json > "$RUNNER_TEMP/network/environment.json"
 }
 receipt_ok() {
@@ -143,7 +143,7 @@ postgres)
     .network.publicNetworkAccess=="Enabled" and (.network.delegatedSubnetResourceId // "")==""' >/dev/null || fail 'PostgreSQL drift; stop.'
   az postgres flexible-server db list -g "$AZURE_RESOURCE_GROUP" -s "$PG_SERVER" -o json > "$RUNNER_TEMP/dbs.json"
   if ! jq -e --arg db "$PG_DATABASE" 'any(.[]; .name==$db)' "$RUNNER_TEMP/dbs.json" >/dev/null; then
-    az postgres flexible-server db create -g "$AZURE_RESOURCE_GROUP" -s "$PG_SERVER" -d "$PG_DATABASE" -o none
+    az postgres flexible-server db create -g "$AZURE_RESOURCE_GROUP" -s "$PG_SERVER" --name "$PG_DATABASE" -o none
   fi
   pg_host; echo "$PG_HOST"
   ;;
@@ -152,11 +152,11 @@ setup-access|close-setup-access)
   : "${PG_SETUP_IP:?Explicit workstation public IPv4 only}"
   contract ipv4 "$PG_SETUP_IP" >/dev/null
   if [[ "$1" == setup-access ]]; then
-    az postgres flexible-server firewall-rule create -g "$AZURE_RESOURCE_GROUP" -n "$PG_SERVER" --rule-name harborx-setup --start-ip-address "$PG_SETUP_IP" --end-ip-address "$PG_SETUP_IP" -o none
+    az postgres flexible-server firewall-rule create -g "$AZURE_RESOURCE_GROUP" --server-name "$PG_SERVER" --name harborx-setup --start-ip-address "$PG_SETUP_IP" --end-ip-address "$PG_SETUP_IP" -o none
     echo 'Use interactive psql/password prompts to create the staging login; close-setup-access immediately afterward.'
   else
-    az postgres flexible-server firewall-rule show -g "$AZURE_RESOURCE_GROUP" -n "$PG_SERVER" --rule-name harborx-setup -o json | jq -e --arg ip "$PG_SETUP_IP" '.startIpAddress==$ip and .endIpAddress==$ip' >/dev/null || fail 'Setup rule mismatch; stop.'
-    az postgres flexible-server firewall-rule delete -g "$AZURE_RESOURCE_GROUP" -n "$PG_SERVER" --rule-name harborx-setup --yes -o none
+    az postgres flexible-server firewall-rule show -g "$AZURE_RESOURCE_GROUP" --server-name "$PG_SERVER" --name harborx-setup -o json | jq -e --arg ip "$PG_SETUP_IP" '.startIpAddress==$ip and .endIpAddress==$ip' >/dev/null || fail 'Setup rule mismatch; stop.'
+    az postgres flexible-server firewall-rule delete -g "$AZURE_RESOURCE_GROUP" --server-name "$PG_SERVER" --name harborx-setup --yes -o none
   fi
   ;;
 discover)
@@ -179,7 +179,7 @@ firewall)
   contract firewall-subset "$RUNNER_TEMP/network/firewall.json" $ips
   for ip in $ips; do
     if ! jq -e --arg ip "$ip" 'any(.[]; .startIpAddress==$ip and .endIpAddress==$ip)' "$RUNNER_TEMP/network/firewall.json" >/dev/null; then
-      az postgres flexible-server firewall-rule create -g "$AZURE_RESOURCE_GROUP" -n "$PG_SERVER" --rule-name "harborx-${ip//./-}" --start-ip-address "$ip" --end-ip-address "$ip" -o none
+      az postgres flexible-server firewall-rule create -g "$AZURE_RESOURCE_GROUP" --server-name "$PG_SERVER" --name "harborx-${ip//./-}" --start-ip-address "$ip" --end-ip-address "$ip" -o none
     fi
   done
   check_network

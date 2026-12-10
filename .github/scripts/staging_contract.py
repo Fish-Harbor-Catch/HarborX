@@ -55,7 +55,7 @@ def network(directory, complete=True):
     expected = addresses(app, job)
     p = pg.get('properties', pg)
     require(str(p['version']) == '17' and p['network']['publicNetworkAccess'] == 'Enabled', 'Expected public-endpoint PostgreSQL 17 with firewall restrictions.')
-    require(pg['location'] == 'eastasia' and app['location'] == job['location'] == env['location'] == 'eastasia', 'All resources must be in East Asia.')
+    require(all(resource['location'].lower().replace(' ', '') == 'eastasia' for resource in (pg, app, job, env)), 'All resources must be in East Asia.')
     ep = env['properties']
     require(not (ep.get('vnetConfiguration') or {}).get('infrastructureSubnetId'), 'Custom VNet is forbidden for this bootstrap.')
     profiles = ep.get('workloadProfiles', [])

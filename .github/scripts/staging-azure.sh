@@ -6,7 +6,7 @@ check_network() {
   azapp show > "$directory/app.json"
   azjob show > "$directory/job.json"
   az postgres flexible-server show -g "$AZURE_RESOURCE_GROUP" -n "$PG_SERVER" --only-show-errors -o json > "$directory/pg.json"
-  az postgres flexible-server firewall-rule list -g "$AZURE_RESOURCE_GROUP" -n "$PG_SERVER" --only-show-errors -o json > "$directory/firewall.json"
+  az postgres flexible-server firewall-rule list -g "$AZURE_RESOURCE_GROUP" --server-name "$PG_SERVER" --only-show-errors -o json > "$directory/firewall.json"
   local environment_id
   environment_id=$(jq -r '.properties.environmentId // .properties.managedEnvironmentId' "$directory/app.json")
   [[ "$environment_id" == "/subscriptions/$AZURE_SUBSCRIPTION_ID/resourceGroups/$AZURE_RESOURCE_GROUP/providers/Microsoft.App/managedEnvironments/"* ]] || {
