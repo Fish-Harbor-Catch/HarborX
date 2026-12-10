@@ -1,17 +1,18 @@
 import { defineConfig, devices } from "@playwright/test";
+import { testOrigin } from "./tests/test-origin.mjs";
 export default defineConfig({
   testDir: "./tests/browser",
   timeout: 45000,
   workers: 1,
   use: {
-    baseURL: "http://127.0.0.1:4173",
+    baseURL: testOrigin,
     serviceWorkers: "allow",
     trace: "off",
     screenshot: "only-on-failure",
   },
   webServer: {
     command: "node tests/serve-pwa.mjs",
-    url: "http://127.0.0.1:4173/api/health",
+    url: `${testOrigin}/api/health`,
     reuseExistingServer: false,
   },
   projects: [

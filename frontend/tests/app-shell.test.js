@@ -112,7 +112,7 @@ test("Sidebar.jsx implements role-based navigation, scrim, drawer close, and key
   assert.match(code, /sidebar-scrim/);
   assert.match(code, /sidebar-close-btn/);
   assert.match(code, /sidebar-user/);
-  assert.match(code, /harbor-help/);
+  assert.match(code, /onClick=\{handleRules\}/);
   assert.match(code, /ROLE_NAV_ITEMS/);
 
   // Live count badge and dot indicator

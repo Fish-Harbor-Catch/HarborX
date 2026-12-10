@@ -1,9 +1,8 @@
 import React, { useState } from "react";
-import { Search, Users } from "lucide-react";
+import { Search } from "lucide-react";
 import {
   PageHeader,
   PageTitle,
-  PageDescription,
 } from "../components/ui/PageContainer.jsx";
 import { Card, CardHeader } from "../components/ui/Card.jsx";
 import { Badge } from "../components/ui/Badge.jsx";
@@ -29,10 +28,7 @@ export function UsersScreen({ users = [], run, busy = false }) {
   return (
     <>
       <PageHeader>
-        <PageTitle
-          eyebrow={t("users_eyebrow", "HARBOR OPERATIONS")}
-          description={t("users_desc", "Manage user accounts and verify buyer bidding access.")}
-        >
+        <PageTitle>
           {t("users_title", "User management")}
         </PageTitle>
       </PageHeader>
@@ -146,7 +142,6 @@ export function UsersScreen({ users = [], run, busy = false }) {
           </div>
         ) : (
           <EmptyState
-            icon={Users}
             title={t("users_empty_title", "No users match your search")}
             text={t("users_empty_desc", "Try searching with a different name or email address.")}
           />

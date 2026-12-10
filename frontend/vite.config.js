@@ -12,11 +12,16 @@ export default defineConfig(({ mode }) => {
     "",
   );
   const port = process.env.PORT || backendEnv.PORT || "5050";
+  const { HARBORX_WEB_PORT = "5173" } = loadEnv(
+    mode,
+    fileURLToPath(new URL(".", import.meta.url)),
+    "HARBORX_WEB_PORT",
+  );
   return {
     plugins: [react(), VitePWA(pwaOptions)],
     server: {
       host: true,
-      port: 5173,
+      port: Number(HARBORX_WEB_PORT),
       strictPort: true,
       allowedHosts: ["terminal.local"],
       proxy: {

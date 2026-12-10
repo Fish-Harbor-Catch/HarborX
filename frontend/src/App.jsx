@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import { flushSync } from "react-dom";
 import { recordNavigation } from "./app/navigation-diagnostics.js";
+import { CatchPhoto } from "./components/domain/CatchPhoto.jsx";
 import {
   Anchor,
   LayoutDashboard,
@@ -127,8 +128,7 @@ function HarborApp() {
     [sidebar, setSidebar] = useState(false),
     [online, setOnline] = useState(navigator.onLine),
     [offlineOwner, setOfflineOwner] = useState(null),
-    [localMode, setLocalMode] = useState(false),
-    [synced, setSynced] = useState(null);
+    [localMode, setLocalMode] = useState(false);
   const { lang, t } = useLanguage();
   const location = useLocation();
   const navigate = useNavigate();
@@ -157,7 +157,6 @@ function HarborApp() {
     setUsers([]);
     setBids([]);
     setSearch("");
-    setSynced(null);
   }
   const toast = useCallback(
     (message, type = "success") => setNotice({ message, type, id: Date.now() }),
@@ -266,7 +265,6 @@ function HarborApp() {
       setUsers(results[3].users);
       setBids(results[4].bids);
       setError("");
-      setSynced(new Date());
     } catch (e) {
       if (generation !== sessionGeneration.current) return;
       if (e.status === 401) {
@@ -353,6 +351,10 @@ function HarborApp() {
     const path = pagePath(user.role, p);
     recordNavigation("menu", { destination: path });
     if (path && path !== location.pathname) navigate(path);
+    else if (p === "overview" && location.hash === "#auction-rules") {
+      navigate(path);
+      window.scrollTo({ top: 0 });
+    }
     setSearch("");
     setSidebar(false);
   }
@@ -419,7 +421,6 @@ function HarborApp() {
                   setError("");
                 }}
                 toast={toast}
-                demo={demo}
               />
               {offlineOwner && (
                 <div className="local-entry">
@@ -510,17 +511,12 @@ function HarborApp() {
                 (l) =>
                   l.status === "live" && new Date(l.round_ends_at) > new Date(),
               ).length,
-              sub: t(
-                "overview_stat_active_auctions_sub",
-                "Currently in bidding",
-              ),
               icon: Gavel,
               color: "teal",
             },
             {
               label: t("overview_stat_payments_pending", "Payments pending"),
               value: `LKR ${money(outstanding)}`,
-              sub: t("overview_stat_payments_pending_sub", "Payments due"),
               icon: Wallet,
               color: "amber",
             },
@@ -536,7 +532,6 @@ function HarborApp() {
             {
               label: t("overview_stat_buyer_live", "Live auctions"),
               value: live.length,
-              sub: t("overview_stat_buyer_live_sub", "Open for bidding"),
               icon: Gavel,
               color: "teal",
             },
@@ -554,14 +549,12 @@ function HarborApp() {
             {
               label: t("overview_stat_won_lots", "Won lots"),
               value: won.length,
-              sub: t("overview_won_summary", "Successful auctions"),
               icon: ShieldCheck,
               color: "purple",
             },
             {
               label: t("overview_stat_payments_pending", "Payments pending"),
               value: `LKR ${money(outstanding)}`,
-              sub: t("overview_stat_payments_pending_sub", "Payments due"),
               icon: Wallet,
               color: "amber",
             },
@@ -585,7 +578,9 @@ function HarborApp() {
           online={online}
           hasUnreadEvents={events.length > 0}
           onLogout={logout}
-          onRulesClick={() => go("settings")}
+          onRulesClick={() =>
+            navigate(`${pagePath(role, "overview")}#auction-rules`)
+          }
           demo={demo}
           rolesLabel={rolesLabel}
           alerts={
@@ -608,15 +603,17 @@ function HarborApp() {
                   </button>
                 </div>
               )}
-              {role === "buyer" && !user.verified && (
-                <div className="alert warning">
-                  <ShieldCheck size={18} />
-                  {t(
-                    "helper_buyer_unverified",
-                    "Your buyer account is awaiting manager verification. You can browse auctions while you wait.",
-                  )}
-                </div>
-              )}
+              {role === "buyer" &&
+                !user.verified &&
+                ["overview", "auctions", "bids"].includes(page) && (
+                  <div className="alert warning">
+                    <ShieldCheck size={18} />
+                    {t(
+                      "helper_buyer_unverified",
+                      "Buyer verification pending. You can browse auctions while you wait.",
+                    )}
+                  </div>
+                )}
             </>
           }
           modals={
@@ -679,7 +676,6 @@ function HarborApp() {
           )}
           {page === "overview" && (
             <OverviewScreen
-              user={user}
               role={role}
               stats={stats}
               own={own}
@@ -742,7 +738,7 @@ function HarborApp() {
             <ReportsScreen lots={lots} invoices={invoices} />
           )}
           {page === "activity" && (
-            <ActivityScreen events={events} onRefresh={refresh} role={role} />
+            <ActivityScreen events={events} onRefresh={refresh} />
           )}
           {page === "settings" && (
             <SettingsScreen
@@ -752,15 +748,6 @@ function HarborApp() {
               busy={busy}
             />
           )}
-          <footer className="app-footer">
-            <span>© {new Date().getFullYear()} HarborX</span>
-            <span>
-              <i className={error ? "warning-dot" : ""} />
-              {synced
-                ? `Updated ${synced.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`
-                : "Connecting…"}
-            </span>
-          </footer>
         </AppShell>
       }
     />
@@ -788,6 +775,56 @@ function CatchForm({ value, user, onClose, run, busy, onDraft, online }) {
     .slice(0, 16);
   const [species, setSpecies] = useState(value.species || "Yellowfin Tuna");
   const [clientId] = useState(() => value.client_id || createId());
+  const photoInput = useRef(null);
+  const [photo, setPhoto] = useState(value.photo);
+  const [readingPhoto, setReadingPhoto] = useState(false);
+  const [photoError, setPhotoError] = useState("");
+
+  async function selectPhoto(event) {
+    const input = event.currentTarget;
+    const file = input.files[0];
+    setPhotoError("");
+    setReadingPhoto(false);
+    if (!file) return;
+    if (
+      !["image/jpeg", "image/png", "image/webp"].includes(file.type) ||
+      file.size === 0 ||
+      file.size > 5 * 1024 * 1024
+    ) {
+      input.value = "";
+      setPhotoError(
+        t(
+          "catch_photo_invalid",
+          "Choose a JPEG, PNG or WebP photo up to 5 MB.",
+        ),
+      );
+      return;
+    }
+    setReadingPhoto(true);
+    try {
+      const encoded = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+      if (input.files[0] === file)
+        setPhoto({ mime_type: file.type, data: encoded.split(",")[1] });
+    } catch {
+      if (input.files[0] === file) {
+        setPhotoError(
+          t(
+            "catch_photo_read_error",
+            "Could not open the photo. Choose it again.",
+          ),
+        );
+        input.value = "";
+        setReadingPhoto(false);
+      }
+    } finally {
+      if (input.files[0] === file) setReadingPhoto(false);
+    }
+  }
   function data(form) {
     const f = new FormData(form),
       keys = {};
@@ -809,10 +846,12 @@ function CatchForm({ value, user, onClose, run, busy, onDraft, online }) {
                 ? "mackerel"
                 : "tuna",
       client_id: clientId,
+      photo,
     };
   }
   async function submit(e) {
     e.preventDefault();
+    if (readingPhoto || photoError) return;
     if (!online && !edit) {
       onDraft(data(e.currentTarget));
       return;
@@ -1033,6 +1072,58 @@ function CatchForm({ value, user, onClose, run, busy, onDraft, online }) {
             )}
           />
         </label>
+        <div className="catch-photo-field">
+          <label>
+            {t("catch_photo_label", "Catch photo")}
+            <input
+              ref={photoInput}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              onChange={selectPhoto}
+              aria-describedby="catch-photo-help"
+              aria-invalid={Boolean(photoError)}
+            />
+            <small id="catch-photo-help">
+              {t(
+                "catch_photo_help",
+                "Optional. Use a photo taken after this catch. JPEG, PNG or WebP up to 5 MB.",
+              )}
+            </small>
+          </label>
+          {photoError && (
+            <div>
+              <p role="alert">{photoError}</p>
+              <button
+                type="button"
+                className="text-btn"
+                onClick={() => setPhotoError("")}
+              >
+                {t("catch_photo_clear_error", "Keep current photo selection")}
+              </button>
+            </div>
+          )}
+          {photo !== null && (photo || value.photo_version) && (
+            <>
+              <CatchPhoto
+                lot={value}
+                upload={photo}
+                className="catch-photo-preview"
+              />
+              <button
+                type="button"
+                className="text-btn"
+                onClick={() => {
+                  photoInput.current.value = "";
+                  setPhoto(null);
+                  setPhotoError("");
+                  setReadingPhoto(false);
+                }}
+              >
+                {t("catch_photo_remove", "Remove photo")}
+              </button>
+            </>
+          )}
+        </div>
         <div className="alert">
           <ShieldCheck size={18} />
           <span>
@@ -1047,7 +1138,7 @@ function CatchForm({ value, user, onClose, run, busy, onDraft, online }) {
             <button
               className="btn secondary"
               type="button"
-              disabled={busy}
+              disabled={busy || readingPhoto || Boolean(photoError)}
               onClick={(e) => {
                 const form = e.currentTarget.form;
                 if (form.reportValidity()) onDraft(data(form));
@@ -1057,7 +1148,10 @@ function CatchForm({ value, user, onClose, run, busy, onDraft, online }) {
               {t("catch_save_on_device", "Save on device")}
             </button>
           )}
-          <button className="btn primary" disabled={busy}>
+          <button
+            className="btn primary"
+            disabled={busy || readingPhoto || Boolean(photoError)}
+          >
             {busy
               ? t("action_saving", "Saving…")
               : edit
@@ -1169,21 +1263,13 @@ function LotModal({ id, user, close, run, busy, onEdit, toast, online }) {
       ) : (
         <>
           <div className="detail-top">
-            <div className="detail-art">
-              <span
-                className="catch-placeholder detail-placeholder"
-                aria-label={t("catch_no_photo", "No catch photo supplied")}
-              >
-                <Fish size={52} strokeWidth={1.25} aria-hidden="true" />
-                <small>{t("catch_no_photo", "No catch photo supplied")}</small>
+            <CatchPhoto lot={l} className="catch-photo-preview" />
+            <div className="detail-lot-facts">
+              <Badge status={active ? "live" : l.status} />
+              <span>
+                {t("lot_card_grade", "Grade {grade}", { grade: l.grade })} ·{" "}
+                {money(l.weight)} kg
               </span>
-              <div>
-                <Badge status={active ? "live" : l.status} />
-                <span>
-                  {t("lot_card_grade", "Grade {grade}", { grade: l.grade })} ·{" "}
-                  {money(l.weight)} kg
-                </span>
-              </div>
             </div>
             <div className="detail-price">
               <span className="eyebrow">

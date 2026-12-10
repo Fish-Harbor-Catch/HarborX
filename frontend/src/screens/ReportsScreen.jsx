@@ -3,7 +3,6 @@ import { Download, Fish, MapPin, Anchor, FileText } from "lucide-react";
 import {
   PageHeader,
   PageTitle,
-  PageDescription,
   PageActions,
 } from "../components/ui/PageContainer.jsx";
 import { Card, CardHeader } from "../components/ui/Card.jsx";
@@ -34,10 +33,7 @@ export function ReportsScreen({ lots = [], invoices = [] }) {
   return (
     <>
       <PageHeader>
-        <PageTitle
-          eyebrow={t("reports_eyebrow", "HARBOR OPERATIONS")}
-          description={t("reports_desc", "Auction turnover, commission, and species volume records.")}
-        >
+        <PageTitle>
           {t("reports_title", "Reports")}
         </PageTitle>
 
@@ -58,12 +54,10 @@ export function ReportsScreen({ lots = [], invoices = [] }) {
         <Card variant="stat">
           <span className="muted">{t("reports_stat_commission", "Harbor commission")}</span>
           <strong>LKR {money(totalCommission)}</strong>
-          <small>{t("reports_stat_commission_sub", `Across ${completed.length} completed auctions`, { count: completed.length })}</small>
         </Card>
         <Card variant="stat">
           <span className="muted">{t("reports_stat_weight", "Fish sold")}</span>
           <strong>{money(totalWeight)} kg</strong>
-          <small>{t("reports_stat_weight_sub", `Across ${completed.length} completed auctions`, { count: completed.length })}</small>
         </Card>
       </div>
 
@@ -113,7 +107,6 @@ export function ReportsScreen({ lots = [], invoices = [] }) {
           <CardHeader>
             <div>
               <h2>{t("reports_summary_title", "Harbor summary")}</h2>
-              <p>{t("reports_summary_sub", "Recorded sales across locations")}</p>
             </div>
             <MapPin size={20} aria-hidden="true" />
           </CardHeader>

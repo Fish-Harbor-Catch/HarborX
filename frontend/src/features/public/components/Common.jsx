@@ -3,14 +3,7 @@ import { Link } from "react-router";
 import { Logo } from "../../../components/layout/Logo.jsx";
 import {
   Fish,
-  Gavel,
-  Store,
   ShieldCheck,
-  ReceiptText,
-  CloudOff,
-  UserRoundPlus,
-  BadgeCheck,
-  Handshake,
   Anchor,
   Smartphone,
   ArrowUpRight,
@@ -22,19 +15,12 @@ import {
   MapPin,
   Play,
   Pause,
-  Files,
-  ClipboardList,
+  Moon,
+  Sun,
 } from "lucide-react";
 const Icons = {
   Fish,
-  Gavel,
-  Store,
   ShieldCheck,
-  ReceiptText,
-  CloudOff,
-  UserRoundPlus,
-  BadgeCheck,
-  Handshake,
   Anchor,
   Smartphone,
   ArrowUpRight,
@@ -46,8 +32,8 @@ const Icons = {
   MapPin,
   Play,
   Pause,
-  Files,
-  ClipboardList,
+  Moon,
+  Sun,
 };
 export function Icon({ name, ...props }) {
   const Glyph = Icons[name] || Icons.Fish;
@@ -64,43 +50,11 @@ export function Brand({ light = false }) {
     </Link>
   );
 }
-export function SectionHeading({ eyebrow, title, text, children }) {
+export function PageHeading({ title, children }) {
   return (
-    <div className="section-heading">
-      <div>
-        <span className="eyebrow">{eyebrow}</span>
-        <h2>{title}</h2>
-        {text && <p>{text}</p>}
-      </div>
-      {children}
+    <div className="public-page-heading">
+      <h1>{title}</h1>
+      {children && <p>{children}</p>}
     </div>
-  );
-}
-export function CallToAction() {
-  return (
-    <section className="cta container">
-      <div>
-        <span className="eyebrow">A NEW HORIZON STARTS HERE</span>
-        <h2>
-          Your next connection
-          <br />
-          is just a catch away.
-        </h2>
-        <p>
-          For the people who bring the catch home.
-          <br />
-          And the businesses that bring it to the table.
-        </p>
-      </div>
-      <div className="cta-actions">
-        <Link to="/register" className="button light">
-          Join as a seller <Icon name="ArrowUpRight" size={19} />
-        </Link>
-        <Link to="/register" className="button outline-light">
-          Join as a buyer <Icon name="ArrowUpRight" size={19} />
-        </Link>
-      </div>
-      <Icon name="Waves" className="cta-watermark" size={280} />
-    </section>
   );
 }

@@ -49,9 +49,6 @@ export default function HeroSlideshow({ children }) {
           <Icon name="MapPin" size={15} />
           {photos[index].location}
         </span>
-        <span className="hero-scroll">
-          A better way forward <span>↓</span>
-        </span>
         <div className="slide-controls" aria-label="Slideshow controls">
           {photos.map((photo, i) => (
             <button

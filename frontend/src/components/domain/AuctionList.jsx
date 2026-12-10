@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Search, MapPin } from "lucide-react";
+import { Search } from "lucide-react";
 import { LotCard } from "./LotCard.jsx";
 import { Card } from "../ui/Card.jsx";
 import { EmptyState } from "../ui/EmptyState.jsx";
@@ -10,11 +10,20 @@ import { useLanguage } from "../../i18n.jsx";
  * Provides multi-facet search, harbor filters, sort ordering, status tabs,
  * and responsive lot card grid.
  */
-export function AuctionList({ lots, search, setSearch, onOpen, role, type }) {
-  const { lang, t } = useLanguage();
+export function AuctionList({
+  lots,
+  search,
+  setSearch,
+  onOpen,
+  role,
+  type,
+  showSamplePhotos = false,
+}) {
+  const { t } = useLanguage();
   const [status, setStatus] = useState("all");
   const [harbor, setHarbor] = useState("all");
   const [sort, setSort] = useState("newest");
+  const hasFilters = Boolean(search || harbor !== "all" || status !== "all");
 
   const filtered = lots
     .filter(
@@ -40,9 +49,7 @@ export function AuctionList({ lots, search, setSearch, onOpen, role, type }) {
     "live",
     "scheduled",
     "closed",
-    ...(type === "catches" || role === "admin"
-      ? ["unsold", "cancelled"]
-      : []),
+    ...(type === "catches" || role === "admin" ? ["unsold", "cancelled"] : []),
   ];
 
   return (
@@ -53,47 +60,55 @@ export function AuctionList({ lots, search, setSearch, onOpen, role, type }) {
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder={t("list_search_placeholder", "Search fish, lot ID or boat…")}
+            placeholder={t(
+              "list_search_placeholder",
+              "Search fish, lot ID or boat…",
+            )}
             aria-label={t("list_search_placeholder", "Search auction lots")}
           />
         </div>
         <div className="filter-controls">
-          <div className="select-icon">
-            <MapPin size={15} aria-hidden="true" />
-            <select
-              aria-label="Filter by harbor"
-              value={harbor}
-              onChange={(e) => setHarbor(e.target.value)}
-            >
-              <option value="all">{t("list_all_harbors", "All harbors")}</option>
-              {availableHarbors.map((h) => {
-                const harborKey = h.toLowerCase().replace(/\s+/g, "_");
-                const label = t(`harbor_${harborKey}`, h);
-                return (
-                  <option key={h} value={h}>
-                    {label}
-                  </option>
-                );
-              })}
-            </select>
-          </div>
+          <select
+            aria-label="Filter by harbor"
+            value={harbor}
+            onChange={(e) => setHarbor(e.target.value)}
+          >
+            <option value="all">{t("list_all_harbors", "All harbors")}</option>
+            {availableHarbors.map((h) => {
+              const harborKey = h.toLowerCase().replace(/\s+/g, "_");
+              const label = t(`harbor_${harborKey}`, h);
+              return (
+                <option key={h} value={h}>
+                  {label}
+                </option>
+              );
+            })}
+          </select>
           <select
             aria-label="Sort auctions"
             value={sort}
             onChange={(e) => setSort(e.target.value)}
           >
-            <option value="newest">{t("list_sort_newest", "Newest first")}</option>
-            <option value="price">{t("list_sort_price", "Price: low to high")}</option>
+            <option value="newest">
+              {t("list_sort_newest", "Newest first")}
+            </option>
+            <option value="price">
+              {t("list_sort_price", "Price: low to high")}
+            </option>
           </select>
         </div>
       </div>
 
-      <div className="status-tabs" role="tablist" aria-label="Filter by auction status">
+      <div
+        className="status-tabs"
+        role="tablist"
+        aria-label="Filter by auction status"
+      >
         {statusTabList.map((s) => {
           const count =
             s === "all"
               ? lots.length
-                : lots.filter((l) => l.status === s).length;
+              : lots.filter((l) => l.status === s).length;
           const label =
             s === "all"
               ? t("list_all_lots", "All lots")
@@ -116,26 +131,37 @@ export function AuctionList({ lots, search, setSearch, onOpen, role, type }) {
         })}
       </div>
 
-      <div className="listing-summary" role="status">
-        <span>{filtered.length} / {lots.length} {t("listing_catches", "catches")}</span>
-        {(search || harbor !== "all" || status !== "all") && (
-          <button className="text-btn" onClick={() => { setSearch(""); setHarbor("all"); setStatus("all"); }}>
+      {hasFilters && (
+        <div className="listing-summary">
+          <span role="status">
+            {filtered.length} / {lots.length} {t("listing_catches", "catches")}
+          </span>
+          <button
+            className="text-btn"
+            onClick={() => {
+              setSearch("");
+              setHarbor("all");
+              setStatus("all");
+            }}
+          >
             {t("listing_clear", "Clear filters")}
           </button>
-        )}
-      </div>
+        </div>
+      )}
       {filtered.length ? (
         <div className="lot-grid">
           {filtered.map((l) => (
-            <LotCard key={l.id} lot={l} onOpen={() => onOpen(l.id)} />
+            <LotCard
+              key={l.id}
+              lot={l}
+              onOpen={() => onOpen(l.id)}
+              showSamplePhoto={showSamplePhotos}
+            />
           ))}
         </div>
       ) : (
         <Card>
-          <EmptyState
-            title={t("list_empty_title", "No catches found")}
-            text={t("list_empty_desc", "Try another filter, or check back when new catches arrive.")}
-          />
+          <EmptyState title={t("list_empty_title", "No catches found")} />
         </Card>
       )}
     </>
