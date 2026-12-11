@@ -28,7 +28,7 @@ async function invoice() {
 before(async () => {
   control = new pg.Client({ connectionString: raw }); await control.connect();
   const { rows: [identity] } = await control.query('SELECT current_database() AS db, current_user AS username, current_setting(\'server_version\') AS version');
-  assert.equal(identity.db, 'harborx_test'); assert.match(identity.version, /^16\.16(?:\D|$)/);
+  assert.equal(identity.db, 'harborx_test'); assert.match(identity.version, /^(?:16|17)(?:\.|$)/);
   dbName = `harborx_test_${randomUUID().replaceAll('-', '')}`;
   await control.query(`CREATE DATABASE "${dbName}" TEMPLATE template0`);
   const target = new URL(controlUrl); target.pathname = `/${dbName}`;
@@ -43,7 +43,7 @@ after(async () => {
   await control?.end();
 });
 
-test('PostgreSQL 16.16 concurrent payment requests prevent overpayment and replay idempotently', async () => {
+test('PostgreSQL concurrent payment requests prevent overpayment and replay idempotently', async () => {
   const id = await invoice(), path = `/api/lots/${id}/payments`, key = randomUUID();
   const body = { amount: 60000, method: 'cash', reference: 'PG-ONE', request_key: key };
   const [a,b] = await Promise.all([admin.post(path).send(body), admin.post(path).send(body)]);
@@ -54,7 +54,7 @@ test('PostgreSQL 16.16 concurrent payment requests prevent overpayment and repla
   const history = (await admin.get(path)).body; assert.equal(history.payments.length,2); assert.equal(Number(history.paid_amount),100000); assert.equal(Number(history.balance),0);
 });
 
-test('PostgreSQL 16.16 corrections and extensions are idempotent with atomic audit rollback', async () => {
+test('PostgreSQL corrections and extensions are idempotent with atomic audit rollback', async () => {
   const id = await invoice(), path = `/api/lots/${id}/payments`;
   const payment = await admin.post(path).send({ amount:60000, method:'cash',reference:'PG-CORRECT',request_key:randomUUID() }); assert.equal(payment.status,201);
   const body = { corrected_amount:45000, reason:'Correct recorded amount', request_key:randomUUID() };

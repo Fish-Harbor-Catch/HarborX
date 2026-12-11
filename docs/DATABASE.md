@@ -120,6 +120,10 @@ schema drift monitor.
 
 ## Isolated PostgreSQL tests
 
+The financial integration suite accepts PostgreSQL 16.x and 17.x; the most recent
+recorded local run used 16.16, while CI uses the PostgreSQL 17 service. It requires a
+real PostgreSQL connection and does not fall back to PGlite.
+
 `npm test` keeps frontend tests and the existing embedded PGlite backend tests,
 plus migration safety tests. Test commands disable dotenv loading and clear
 DATABASE_URL, so application credentials are never used by the test suites.
