@@ -114,7 +114,7 @@ receipt_ok() {
 }
 assign() {
   local principal=$1 role=$2 scope=$3
-  az role assignment list --scope "$scope" --all -o json > "$RUNNER_TEMP/roles.json"
+  az role assignment list --scope "$scope" -o json > "$RUNNER_TEMP/roles.json"
   if ! jq -e --arg p "$principal" --arg r "$role" --arg s "$scope" 'any(.[]; .principalId==$p and .roleDefinitionName==$r and (.scope|ascii_downcase)==($s|ascii_downcase))' "$RUNNER_TEMP/roles.json" >/dev/null; then
     az role assignment create --assignee-object-id "$principal" --assignee-principal-type ServicePrincipal --role "$role" --scope "$scope" -o none
   fi
