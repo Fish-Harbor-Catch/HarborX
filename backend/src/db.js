@@ -11,6 +11,11 @@ export async function createDatabase({
   let db;
   if (url) {
     const pool = new pg.Pool({ connectionString: url, max: 10 });
+    // Without this listener, a dropped idle connection (e.g. a database restart)
+    // is an unhandled "error" event and stops the API process.
+    pool.on("error", (error) =>
+      console.error("Idle PostgreSQL connection lost:", error.message),
+    );
     db = {
       kind: "postgresql",
       query: (sql, params = []) => pool.query(sql, params),
