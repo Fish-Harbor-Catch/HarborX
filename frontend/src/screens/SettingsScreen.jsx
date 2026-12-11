@@ -1,4 +1,5 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import { createCommissionSubmitter } from "../commission-settings.js";
 import { UserRound, ShieldCheck, Check } from "lucide-react";
 import {
   PageHeader,
@@ -20,6 +21,32 @@ export function SettingsScreen({ user, onUser, run, busy = false }) {
   const [showPasswords, setShowPasswords] = useState(false);
   const [passwordError, setPasswordError] = useState("");
   const [passwordSuccess, setPasswordSuccess] = useState(false);
+  const [commission, setCommission] = useState("");
+  const [commissionCurrent, setCommissionCurrent] = useState(null);
+  const [commissionBusy, setCommissionBusy] = useState(false);
+  const [commissionMessage, setCommissionMessage] = useState("");
+  const commissionSubmit = useRef(createCommissionSubmitter(api));
+  useEffect(() => {
+    if (user?.role !== "admin") return;
+    let active = true;
+    api("/health").then((result) => {
+      if (active) { setCommissionCurrent(result.commission_rate); setCommission(String(result.commission_rate)); }
+    }).catch(() => { if (active) setCommissionMessage("commission_load_error"); });
+    return () => { active = false; };
+  }, [user?.role]);
+  const saveCommission = async (event) => {
+    event.preventDefault();
+    setCommissionBusy(true);
+    setCommissionMessage("");
+    const result = await commissionSubmit.current(commission);
+    if (result.status === "success") {
+      setCommissionCurrent(result.rate);
+      setCommission(String(result.rate));
+      setCommissionMessage("commission_success");
+    } else if (result.status === "invalid") setCommissionMessage("commission_invalid");
+    else if (result.status === "error") setCommissionMessage("commission_save_error");
+    if (result.status !== "busy") setCommissionBusy(false);
+  };
   const handlePassword = async (e) => {
     e.preventDefault();
     const form = e.currentTarget;
@@ -109,6 +136,18 @@ export function SettingsScreen({ user, onUser, run, busy = false }) {
       </PageHeader>
 
       <div className="settings-grid">
+        {user?.role === "admin" && (
+          <form className="panel form-panel" onSubmit={saveCommission}>
+            <h2>{t("commission_heading", "Harbor commission")}</h2>
+            <p>{t("commission_future", "Changes apply to future auction closures; past sales retain their original rate.")}</p>
+            <p>{t("commission_current", "Current rate")}: {commissionCurrent === null ? t("commission_loading", "Loading…") : `${commissionCurrent}%`}</p>
+            <label>{t("commission_input", "Commission rate (%)")}
+              <input type="number" min="0" max="100" step="0.01" required value={commission} onChange={(e) => setCommission(e.target.value)} />
+            </label>
+            <button className="btn primary" disabled={commissionBusy || commissionCurrent === null}>{commissionBusy ? t("commission_saving", "Saving…") : t("commission_save", "Save commission")}</button>
+            {commissionMessage && <p role="status">{t(commissionMessage)}</p>}
+          </form>
+        )}
         <form className="panel form-panel" onSubmit={handleSubmit}>
           <CardHeader>
             <div>
