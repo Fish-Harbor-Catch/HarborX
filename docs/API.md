@@ -81,6 +81,53 @@ The new timezone-aware deadline must be later than both the existing deadline an
 
 ### Commission and financial calculations
 
+Phase 6 reporting is under development. `GET /api/reports/analytics` is currently
+Admin-only and accepts `period` (`daily`, `weekly`, `monthly`, or `custom`), `date`
+for calendar periods, or `start_date` and `end_date` for custom periods. Dates are
+interpreted in Asia/Colombo; weeks start on Monday and custom final days are inclusive.
+The maximum range is 366 days. Optional filters are `species`, `status`, `search`,
+`sort`, `order`, `page`, and `limit` (maximum 100); `outstanding_only=1` restricts
+the invoice cohort before totals and pagination. Invoice totals use sold-auction
+closure dates and stored financial snapshots. Payment activity instead uses payment and
+correction recording timestamps, irrespective of auction closure date. Its applicable
+filters are `species`, invoice/participant `search`, `method` (`cash`, `bank_transfer`,
+or `legacy`) and `event_type` (`payment`, `correction`, or `reversal`); invoice payment
+status does not filter activity. Corrections contribute the signed difference from the
+previous amount, and do not create another receipt. Recording times do not prove buyer
+payment or bank settlement times. Recorded catch totals use creation timestamps and
+apply species and search, not invoice-status filters. Current outstanding is not a past
+period-end balance. Seller net is an invoice entitlement, not confirmed disbursement;
+commission is allocated, not necessarily collected. Seller and Buyer report access
+requires separate team approval and is not granted here.
+Reporting checks correction previous-amount chains and flags affected invoice or
+collection results; CSV exports reject affected results. This check cannot establish
+that no historical records are missing and is not a replacement for reconciliation.
+
+`GET /api/reports/analytics/export` accepts `type=auctions`, `summary`, `commission`,
+`sellers`, `collections`, `outstanding`, or `species`. It applies the corresponding
+filters and date semantics, exports all matching rows up to 10,000, and rejects larger
+results. Collections export recorded payment and adjustment events; species export
+contains recorded and sold quantities. UTF-8 CSV quotes cells and neutralizes dangerous
+formula prefixes in text while retaining numeric adjustments. Both routes require
+Admin access and use private no-store responses. The existing auction code is the
+invoice reference; there is no separate invoice identifier or seller-payout ledger.
+For example, `GET /api/reports/analytics?period=weekly&date=2026-12-03&method=cash`
+returns `timezone`, inclusive `start`, exclusive `end`, `evaluated_at`, `summary`,
+paginated invoice `rows`, `activity` totals, `activity_rows` and `activity_pagination`,
+`activity_by_method`, sales and activity trends, seller summaries, species summaries,
+and `recorded_catch`. Numeric financial fields are database decimal values; consumers
+must not use floating-point arithmetic to derive authoritative balances. An example
+collection export is `/api/reports/analytics/export?period=monthly&date=2026-12-01&type=collections`.
+The reporting interface uses the same Admin-only endpoints. Isolated PGlite checks cover
+reporting totals, date boundaries, authorization, correction movements and CSV handling.
+PostgreSQL 16.16 checks cover reporting totals and export and exercise a concurrent
+payment during a repeatable-read report snapshot. Reporting browser checks cover
+representative workflows on the configured desktop and mobile projects. This is not
+exhaustive coverage, a native-speaker review or a production-readiness claim.
+Sale and collection trends use hourly Colombo buckets for daily reports and calendar-day
+buckets otherwise, including zero buckets. They describe different event types and do not
+represent historical outstanding balances.
+
 `GET /health` returns the current `commission_rate`. Admins can change it with
 `PATCH /settings/commission`, for example `{"rate": 7.25}`; the response is
 `{"commission_rate": 7.25}`. The numeric rate must be between 0 and 100 with at
@@ -241,11 +288,12 @@ do not prove production scalability or exhaustive concurrency safety.
 
 ### Phase 7 verification carried forward
 
-Before deployment, investigate the earlier browser timeouts and run the broader
-repository browser suite. Review additional PostgreSQL race schedules, cross-tab
-behavior without assuming atomic browser storage, and incomplete historical evidence.
-Complete the focused accessibility review, dependency review and final application
-security review. A matching historical snapshot does not establish a complete event
+Before deployment, review the broader browser results and earlier intermittent
+timeouts, and rerun relevant checks after integration. Review additional PostgreSQL
+race schedules, cross-tab behavior without assuming atomic browser storage, and
+incomplete historical evidence. Focused accessibility and dependency reviews have
+been performed; independent security and assistive-technology reviews remain open.
+A matching historical snapshot does not establish a complete event
 history or prove buyer lateness. These results do not establish production readiness;
 operational monitoring remains disabled.
 
@@ -258,9 +306,20 @@ connection and are not added to the offline draft queue. Payment and correction 
 are retained in browser localStorage scoped by account and lot (and payment for
 corrections), including request payloads and keys, not session tokens. They are not
 automatically sent. Browser storage can be cleared, shared with scripts on the origin,
-or unavailable; retained intent behavior and reconciliation need further browser-level
-verification. The interface supports English, Tamil and Sinhala.
+or unavailable; targeted browser coverage exercises retained intents and account
+isolation, but cannot establish atomic cross-tab storage. The interface supports
+English, Tamil and Sinhala.
 
 ## Configuration
 
 See `backend/.env.example`. Production requires a normal PostgreSQL connection, a long JWT secret, and disabled demo seeding. Normal production cookies require HTTPS; local Docker testing explicitly opts out of Secure cookies while bound to loopback.
+
+Mutating API requests with an Origin or Referer must come from a configured
+`CLIENT_ORIGIN` or the direct same-scheme, same-host origin. Missing-Origin requests
+marked cross-site by Fetch Metadata are rejected. Headerless non-browser clients remain
+supported. Behind a TLS-terminating reverse proxy, configure the public HTTPS origin
+explicitly; do not infer trust from unverified forwarded headers. General lot responses
+omit payment balances and financial audit details for users who are neither Admin nor
+the invoice's Seller or winning Buyer. Financial activity events likewise require
+current participant or Admin access, even when the account originally recorded the
+event. See `SECURITY.md` for scope and limitations.

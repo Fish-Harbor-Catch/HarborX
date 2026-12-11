@@ -5,7 +5,7 @@ import styles from "./PageTransition.module.css";
 const publicPages = new Set(["/", "/login", "/register"]);
 
 // Keep this boundary stable: keying it by URL would reset the shared auth layout.
-export default function PageTransition({ enabled = true, children }) {
+export default function PageTransition({ enabled = true, nativeTransitions = true, children }) {
   const { pathname } = useLocation();
   const navigationType = useNavigationType();
   const previous = useRef(pathname);
@@ -28,7 +28,7 @@ export default function PageTransition({ enabled = true, children }) {
     let animation;
     const fallback =
       publicPages.has(from) &&
-      (navigationType === "POP" ||
+      (!nativeTransitions || navigationType === "POP" ||
         typeof document.startViewTransition !== "function");
     const motion = matchMedia("(prefers-reduced-motion: reduce)");
     const reduceMotion = () => {
@@ -72,8 +72,10 @@ export default function PageTransition({ enabled = true, children }) {
       motion.removeEventListener("change", reduceMotion);
       if (addedTabIndex) focused?.removeAttribute("tabindex");
     };
-  }, [pathname, enabled, navigationType]);
+  }, [pathname, enabled, navigationType, nativeTransitions]);
 
+  // The guest route after an authenticated session uses the animation fallback.
+  if (!nativeTransitions) return children;
   return (
     <ViewTransition default="none" update={animate ? styles.page : "none"}>
       {children}

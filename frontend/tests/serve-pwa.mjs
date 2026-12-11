@@ -27,7 +27,7 @@ app.get("/__test/extension-audit/:lot", async (req, res) => {
 app.post("/__test/payment-fixture", async (req, res) => {
   const { rows: users } = await db.query("SELECT id,role FROM users WHERE email IN ('seller@harborx.demo','buyer@harborx.demo')");
   const id = randomUUID(), code = `TEST-${id.slice(0,8)}`;
-  await db.query("INSERT INTO lots(id,code,seller_id,species,grade,weight,base_price,harbor,arrival_at,status,winner_id,final_price,commission,commission_rate,closed_at,original_payment_due_at,payment_due_at) VALUES($1,$2,$3,'Yellowfin Tuna','A',100,1000,'Galle',NOW(),'closed',$4,100000,5000,5,NOW(),NOW()+INTERVAL '2 hours',NOW()+INTERVAL '2 hours')", [id,code,users.find(u=>u.role==='seller').id,users.find(u=>u.role==='buyer').id]);
+  await db.query("INSERT INTO lots(id,code,seller_id,species,grade,weight,actual_weight,base_price,harbor,arrival_at,status,winner_id,final_price,commission,commission_rate,closed_at,original_payment_due_at,payment_due_at) VALUES($1,$2,$3,'Yellowfin Tuna','A',100,100,1000,'Galle',NOW(),'closed',$4,100000,5000,5,NOW(),NOW()+INTERVAL '2 hours',NOW()+INTERVAL '2 hours')", [id,code,users.find(u=>u.role==='seller').id,users.find(u=>u.role==='buyer').id]);
   res.json({ id, code });
 });
 app.get("/__test/financial-audit/:lot", async (req, res) => {

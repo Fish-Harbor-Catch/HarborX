@@ -36,9 +36,10 @@ export default function ApplicationRoutes({
   workspace,
   offline,
   preferOffline = false,
+  nativeTransitions = true,
 }) {
   return (
-    <PageTransition enabled={!user && !preferOffline}>
+    <PageTransition enabled={!user && !preferOffline} nativeTransitions={nativeTransitions}>
       <Routes>
         <Route
           path="/"
