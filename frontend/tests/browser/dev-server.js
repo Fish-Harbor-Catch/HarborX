@@ -4,6 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { testOrigin } from "../test-origin.mjs";
 
 // Keep browser fixtures off the developer's running Vite port and dependency cache.
 export async function startDevServer() {
@@ -30,7 +31,7 @@ export async function startDevServer() {
         port,
         strictPort: true,
         proxy: {
-          "/api": { target: "http://127.0.0.1:4173", changeOrigin: false },
+          "/api": { target: testOrigin, changeOrigin: false },
         },
       },
     });

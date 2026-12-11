@@ -1,71 +1,31 @@
-import React, { useEffect, useRef, useState } from "react";
-import { deadlineDate, deadlineDuration } from "../payment-deadline.js";
-import { PaymentMonitoringScreen } from "./PaymentMonitoringScreen.jsx";
-import { Wallet, ArrowUpRight } from "lucide-react";
+import React, { useState } from "react";
+import { ArrowUpRight } from "lucide-react";
 import {
   PageHeader,
   PageTitle,
-  PageDescription,
 } from "../components/ui/PageContainer.jsx";
 import { Card, CardHeader } from "../components/ui/Card.jsx";
 import { Badge } from "../components/ui/Badge.jsx";
 import { Button } from "../components/ui/Button.jsx";
 import { EmptyState } from "../components/ui/EmptyState.jsx";
 import { useLanguage } from "../i18n.jsx";
+import { Pagination, usePagination } from "../components/ui/Pagination.jsx";
 
 /**
  * Screen 5: Modernized Payments and Invoices Screen.
  * Displays financial balances, recorded payments, outstanding amounts,
  * payment status filters, and invoice breakdown tables.
  */
-export function PaymentsScreen({ invoices = [], role = "seller", onOpen, onRefresh }) {
-  const { lang, t } = useLanguage();
-  const [filter, setFilter] = useState("all");
-  const [search, setSearch] = useState("");
-  const [clock, setClock] = useState(() => performance.now());
-  const [anchor, setAnchor] = useState(() => performance.now());
-  const refreshed = useRef(new Set());
-  const refreshInFlight = useRef(false);
-  const refreshCountdown = () => {
-    if (refreshInFlight.current || !onRefresh) return;
-    refreshInFlight.current = true;
-    Promise.resolve().then(() => onRefresh()).finally(() => { refreshInFlight.current = false; });
-  };
-  useEffect(() => { const now = performance.now(); setAnchor(now); setClock(now); }, [invoices]);
-  useEffect(() => { const timer = setInterval(() => setClock(performance.now()), 30000); return () => clearInterval(timer); }, []);
-  useEffect(() => {
-    let hiddenAt;
-    const visibilityChanged = () => {
-      if (document.visibilityState === "hidden") hiddenAt = performance.now();
-      else if (hiddenAt !== undefined) {
-        const now = performance.now();
-        setClock(now);
-        if (now - hiddenAt >= 30000 && invoices.some((invoice) => invoice.payment_status !== "Paid")) {
-          for (const invoice of invoices) {
-            const initial = deadlineDuration(invoice.payment_due_at, invoice.server_time, 0);
-            const current = deadlineDuration(invoice.payment_due_at, invoice.server_time, now - anchor);
-            if (invoice.payment_status !== "Paid" && initial && !initial.overdue && current?.overdue) refreshed.current.add(`${invoice.id}:${invoice.payment_due_at}`);
-          }
-          refreshCountdown();
-        }
-        hiddenAt = undefined;
-      }
-    };
-    document.addEventListener("visibilitychange", visibilityChanged);
-    return () => document.removeEventListener("visibilitychange", visibilityChanged);
-  }, [invoices, onRefresh, anchor]);
-  useEffect(() => {
-    let crossed = false;
-    for (const invoice of invoices) {
-      const key = `${invoice.id}:${invoice.payment_due_at}`;
-      const initial = deadlineDuration(invoice.payment_due_at, invoice.server_time, 0);
-      const current = deadlineDuration(invoice.payment_due_at, invoice.server_time, clock - anchor);
-      if (invoice.payment_status !== "Paid" && initial && !initial.overdue && current?.overdue && !refreshed.current.has(key)) { refreshed.current.add(key); crossed = true; }
-    }
-    if (crossed) refreshCountdown();
-  }, [invoices, clock, anchor, onRefresh]);
+export function PaymentsScreen({ invoices = [], role = "seller", onOpen, title, defaultStatus = "all", initialSearch = "" }) {
+  const { t } = useLanguage();
+  const [filter, setFilter] = useState(defaultStatus);
+  const [search, setSearch] = useState(initialSearch);
 
-  const shown = invoices.filter((l) => (filter === "all" || l.payment_status === filter) && [l.code, l.id, l.species, l.winner_name, l.seller_name].some((value) => String(value || "").toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())));
+  const shown = invoices.filter(
+    (l) => (filter === "all" || l.payment_status === filter) &&
+      `${l.code} ${l.species} ${l.buyer_name || ""}`.toLowerCase().includes(search.trim().toLowerCase()),
+  );
+  const pagination = usePagination(shown, 12);
 
   const sum = (field) => invoices.reduce((total, invoice) => {
     const [whole, fraction = ""] = String(invoice[field] ?? 0).split(".");
@@ -79,22 +39,12 @@ export function PaymentsScreen({ invoices = [], role = "seller", onOpen, onRefre
   const formatCents = (cents) => `${(cents / 100n).toLocaleString("en-LK")}.${String(cents % 100n).padStart(2, "0")}`;
   const formatAmount = (value) => formatCents((() => { const [whole, fraction = ""] = String(value ?? 0).split("."); return BigInt(whole) * 100n + BigInt((fraction + "00").slice(0, 2)); })());
 
-  const eyebrow =
-    role === "admin"
-      ? t("overview_eyebrow_admin", "HARBOR OPERATIONS")
-      : role === "seller"
-        ? t("overview_eyebrow_seller", "SELLER PORTAL")
-        : t("overview_eyebrow_buyer", "BUYER PORTAL");
-
   return (
     <>
       <PaymentMonitoringScreen role={role} />
       <PageHeader>
-        <PageTitle
-          eyebrow={eyebrow}
-          description={t("payments_desc", "Auction invoices, payment receipts, and balance settlement.")}
-        >
-          {t("payments_title", "Payments")}
+        <PageTitle>
+          {title || t("payments_title", "Payments")}
         </PageTitle>
       </PageHeader>
 
@@ -103,27 +53,15 @@ export function PaymentsScreen({ invoices = [], role = "seller", onOpen, onRefre
         <Card variant="stat"><span className="muted">{t("phase5_overdue_count", "Overdue invoices")}</span><strong>{overdue.length}</strong></Card>
         <Card variant="stat">
           <span className="muted">{t("payments_stat_total_value", "Total invoice value")}</span>
-          <strong>LKR {formatCents(sum("final_price"))}</strong>
-          <small>{t("payments_stat_total_value_sub", "Recorded auction sales")}</small>
+          <strong>LKR {money(totalFinalPrice)}</strong>
         </Card>
         <Card variant="stat">
-          <span className="muted">{t("dashboard_commission", "Harbor commission")}</span>
-          <strong>LKR {formatCents(sum("commission"))}</strong>
-        </Card>
-        <Card variant="stat">
-          <span className="muted">{t("dashboard_net", "Seller net proceeds")}</span>
-          <strong>LKR {formatCents(sum("seller_net"))}</strong>
-        </Card>
-        <Card variant="stat">
-          <span className="muted">{t("dashboard_received", "Payments received from buyers")}</span>
-          <strong>LKR {formatCents(sum("paid_amount"))}</strong>
-          <small>{t("payments_stat_recorded", "Payments recorded")}</small>
-          <small>{t("payments_stat_recorded_sub", "Cash and bank references")}</small>
+          <span className="muted">{t("payments_stat_recorded", "Payments recorded")}</span>
+          <strong>LKR {money(totalPaidAmount)}</strong>
         </Card>
         <Card variant="stat">
           <span className="muted">{t("payments_stat_balance", "Outstanding balance")}</span>
-          <strong>LKR {formatCents(sum("outstanding_balance"))}</strong>
-          <small>{t("payments_stat_balance_sub", "Awaiting buyer payment")}</small>
+          <strong>LKR {money(totalBalance)}</strong>
         </Card>
       </div>
 
@@ -131,16 +69,14 @@ export function PaymentsScreen({ invoices = [], role = "seller", onOpen, onRefre
         <CardHeader>
           <div>
             <h2>{t("payments_invoices_heading", "Auction invoices")}</h2>
-            <p>
-              {role === "admin"
-                ? t("payments_invoices_sub_admin", "Select an invoice to record a received payment.")
-                : t("payments_invoices_sub_general", "Payments are confirmed and recorded by the auction manager.")}
-            </p>
+            {role === "admin" && shown.length > 0 && (
+              <p>{t("payments_invoices_sub_admin", "Select an invoice to record a received payment.")}</p>
+            )}
           </div>
           <select
             aria-label={t("payments_filter_label")}
             value={filter}
-            onChange={(e) => setFilter(e.target.value)}
+            onChange={(e) => { setFilter(e.target.value); pagination.setPage(1); }}
           >
             {["all", "Pending", "Partially Paid", "Paid", "Overdue"].map((s) => {
               const label =
@@ -166,9 +102,13 @@ export function PaymentsScreen({ invoices = [], role = "seller", onOpen, onRefre
           </label>
           <button type="button" className="btn secondary" onClick={() => { setSearch(""); setFilter("all"); }}>{t("payments_reset", "Clear search and filters")}</button>
         </CardHeader>
+        <label className="workspace-filter">
+          {t("payments_search", "Search invoices")}
+          <input value={search} onChange={(event) => { setSearch(event.target.value); pagination.setPage(1); }} />
+        </label>
 
         {shown.length > 0 ? (
-          <div className="table-wrap">
+          <div className="table-wrap" tabIndex={0} role="region" aria-label={t("payments_invoices_heading", "Auction invoices")}>
             <table>
               <thead>
                 <tr>
@@ -187,7 +127,7 @@ export function PaymentsScreen({ invoices = [], role = "seller", onOpen, onRefre
                 </tr>
               </thead>
               <tbody>
-                {shown.map((l) => {
+                {pagination.rows.map((l) => {
                   const speciesKey = l.species?.toLowerCase().replace(/\s+/g, "_");
                   const speciesLabel = (speciesKey && t(`species_${speciesKey}`, null)) || l.species;
 
@@ -227,11 +167,10 @@ export function PaymentsScreen({ invoices = [], role = "seller", onOpen, onRefre
           </div>
         ) : (
           <EmptyState
-            icon={Wallet}
             title={t("payments_empty_title", "No matching invoices")}
-            text={t("payments_empty_desc", "Completed sales and their payment records will appear here.")}
           />
         )}
+        <Pagination {...pagination} />
       </Card>
     </>
   );

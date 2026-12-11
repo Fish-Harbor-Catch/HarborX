@@ -1,5 +1,9 @@
 import React, { useLayoutEffect, useRef, ViewTransition } from "react";
 import { useLocation, useNavigationType } from "react-router";
+import {
+  normalizePublicPath,
+  PUBLIC_PATHS,
+} from "../../features/public/routes.js";
 import styles from "./PageTransition.module.css";
 
 const publicPages = new Set(["/", "/login", "/register"]);
@@ -18,16 +22,28 @@ export default function PageTransition({ enabled = true, children }) {
   useLayoutEffect(() => {
     const from = previous.current;
     previous.current = pathname;
-    if (from === pathname || !enabled || !publicPages.has(pathname)) return;
+    const isPublicContent = PUBLIC_PATHS.includes(
+      normalizePublicPath(pathname),
+    );
+    if (
+      from === pathname ||
+      (!isPublicContent && (!enabled || !publicPages.has(pathname)))
+    )
+      return;
+    if (isPublicContent && navigationType !== "POP") {
+      window.scrollTo({ top: 0, behavior: "instant" });
+    }
 
     // A lazy homepage may commit after this effect. Focus once it is available,
     // without moving scroll position or disturbing focus on an initial load.
-    const selector = pathname === "/" ? "#public-main h1" : "#auth-heading";
+    const selector = isPublicContent ? "#public-main h1" : "#auth-heading";
     let focused;
     let addedTabIndex = false;
     let animation;
     const fallback =
+      enabled &&
       publicPages.has(from) &&
+      publicPages.has(pathname) &&
       (navigationType === "POP" ||
         typeof document.startViewTransition !== "function");
     const motion = matchMedia("(prefers-reduced-motion: reduce)");
@@ -43,10 +59,9 @@ export default function PageTransition({ enabled = true, children }) {
       if (addedTabIndex) heading.setAttribute("tabindex", "-1");
       heading.focus({ preventScroll: true });
       if (fallback && !motion.matches) {
-        const page =
-          pathname === "/"
-            ? document.querySelector(".hx-public")
-            : heading.closest(".auth-page");
+        const page = isPublicContent
+          ? document.querySelector(".hx-public")
+          : heading.closest(".auth-page");
         animation = page?.animate(
           [
             { opacity: 0, transform: "translateY(6px)" },

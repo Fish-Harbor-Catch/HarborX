@@ -45,6 +45,12 @@ npm run dev
 - **Frontend:** [http://localhost:5173](http://localhost:5173)
 - **Backend API:** [http://localhost:5050](http://localhost:5050)
 
+If Windows has reserved port 5173, set `HARBORX_WEB_PORT=5300` in
+`frontend/.env.development.local` and open [http://localhost:5300](http://localhost:5300).
+
+To display a support email on the public Contact Us page, set
+`VITE_HARBORX_CONTACT_EMAIL` in the frontend environment before starting Vite or building.
+
 ---
 
 ## Documentation

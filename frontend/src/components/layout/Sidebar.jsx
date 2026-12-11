@@ -1,12 +1,5 @@
 import React, { useEffect } from "react";
-import {
-  LifeBuoy,
-  ArrowUpRight,
-  Settings,
-  X,
-  ChevronLeft,
-  ChevronRight,
-} from "lucide-react";
+import { LifeBuoy, Settings, X, ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { Logo } from "./Logo.jsx";
 import {
   NAV,
@@ -36,16 +29,19 @@ export function Sidebar({
   liveCount = 0,
   hasUnverifiedBuyers = false,
   onRulesClick,
+  onRegisterCatch,
   className = "",
   ...props
 }) {
   const { lang, t } = useLanguage();
   const effectiveRole = role || user?.role || "seller";
   const primaryKeys = ROLE_NAV_ITEMS[effectiveRole] || ROLE_NAV_ITEMS.seller;
-  const roleTitle = user?.role === "admin" && user?.auction_operator
-    ? t("role_auction_officer", "Harbor Auction Officer")
-    : t(`role_${effectiveRole}`, ROLES_LABEL[effectiveRole] || effectiveRole);
+  const roleTitle =
+    lang !== "en"
+      ? t(`role_${effectiveRole}`, ROLES_LABEL[effectiveRole])
+      : ROLES_LABEL[effectiveRole] || effectiveRole;
   const userInitials = user?.name ? initials(user.name) : "HX";
+  const rulesLabel = t("settings_rules_heading", "Auction rules");
 
   // Close drawer on Escape key for keyboard accessibility
   useEffect(() => {
@@ -70,7 +66,8 @@ export function Sidebar({
     if (onRulesClick) {
       onRulesClick();
     } else {
-      handleNavClick("settings");
+      handleNavClick("overview");
+      return;
     }
     if (isOpen && onClose) {
       onClose();
@@ -107,62 +104,88 @@ export function Sidebar({
           )}
         </div>
 
-        {!isCollapsed && (
-          <div className="workspace-label">
-            {lang !== "en" ? t("nav_harbor_workspace", "HARBOR WORKSPACE") : "HARBOR WORKSPACE"}
-          </div>
-        )}
-
         <nav aria-label={t("nav_harbor_workspace", "Harbor operations")}>
           {primaryKeys.map((key) => {
             const item = NAV[key];
             if (!item) return null;
-            const [baseLabel, Icon] = item;
-            const label = lang !== "en" ? t(`nav_${key}`, baseLabel) : baseLabel;
+            const [defaultLabel, Icon] = item;
+            const baseLabel =
+              key === "boats" && effectiveRole === "seller"
+                ? t("boats_my_title", "My boats")
+                : key === "catches" && effectiveRole === "admin"
+                  ? t("admin_catch_management", "Catch management")
+                  : defaultLabel;
+            const label =
+              lang !== "en" ? t(`nav_${key}`, baseLabel) : baseLabel;
             const isActive = page === key;
 
             return (
-              <button
-                key={key}
-                type="button"
-                className={isActive ? "active" : ""}
-                onClick={() => handleNavClick(key)}
-                aria-current={isActive ? "page" : undefined}
-                title={label}
-                aria-label={label}
-              >
-                <Icon size={20} aria-hidden="true" />
-                <span className="nav-label">{label}</span>
-                {key === "auctions" && liveCount > 0 && (
-                  <span className="nav-badge" aria-label={`${liveCount} live auctions`}>
-                    {liveCount}
-                  </span>
+              <React.Fragment key={key}>
+                <button
+                  type="button"
+                  className={isActive ? "active" : ""}
+                  onClick={() => handleNavClick(key)}
+                  aria-current={isActive ? "page" : undefined}
+                  title={label}
+                  aria-label={label}
+                >
+                  <Icon size={20} aria-hidden="true" />
+                  <span className="nav-label">{label}</span>
+                  {key === "auctions" && liveCount > 0 && (
+                    <span
+                      className="nav-badge"
+                      aria-label={`${liveCount} live auctions`}
+                    >
+                      {liveCount}
+                    </span>
+                  )}
+                  {key === "users" && hasUnverifiedBuyers && (
+                    <i
+                      className="nav-dot"
+                      role="status"
+                      aria-label={t(
+                        "helper_buyer_unverified",
+                        "Buyers awaiting verification",
+                      )}
+                      title={t(
+                        "helper_buyer_unverified",
+                        "Buyers awaiting verification",
+                      )}
+                    />
+                  )}
+                </button>
+                {key === "overview" && effectiveRole === "seller" && onRegisterCatch && (
+                  <button type="button" aria-label={t("nav_register_catch", "Register catch from navigation")} title={t("action_register_catch", "Register catch")} onClick={() => {
+                    if (isOpen) onClose?.();
+                    onRegisterCatch();
+                  }}>
+                    <Plus size={20} aria-hidden="true" />
+                    <span className="nav-label">{t("action_register_catch", "Register catch")}</span>
+                  </button>
                 )}
-                {key === "users" && hasUnverifiedBuyers && (
-                  <i
-                    className="nav-dot"
-                    role="status"
-                    aria-label={t("helper_buyer_unverified", "Buyers awaiting verification")}
-                    title={t("helper_buyer_unverified", "Buyers awaiting verification")}
-                  />
+                {key === "overview" && effectiveRole !== "buyer" && (
+                  <button
+                    type="button"
+                    onClick={handleRules}
+                    title={rulesLabel}
+                    aria-label={rulesLabel}
+                  >
+                    <LifeBuoy size={18} aria-hidden="true" />
+                    <span className="nav-label">{rulesLabel}</span>
+                  </button>
                 )}
-              </button>
+              </React.Fragment>
             );
           })}
         </nav>
-
-        {!isCollapsed && (
-          <div className="workspace-label second">
-            {lang !== "en" ? t("nav_general_workspace", "WORKSPACE") : "WORKSPACE"}
-          </div>
-        )}
 
         <nav aria-label={t("nav_general_workspace", "General workspace")}>
           {SECONDARY_NAV_ITEMS.map((key) => {
             const item = NAV[key];
             if (!item) return null;
             const [baseLabel, Icon] = item;
-            const label = lang !== "en" ? t(`nav_${key}`, baseLabel) : baseLabel;
+            const label =
+              lang !== "en" ? t(`nav_${key}`, baseLabel) : baseLabel;
             const isActive = page === key;
 
             return (
@@ -183,14 +206,6 @@ export function Sidebar({
         </nav>
 
         <div className="sidebar-bottom">
-          {!isCollapsed && (
-            <button type="button" className="harbor-help" onClick={handleRules}>
-              <LifeBuoy size={17} aria-hidden="true" />
-              {t("settings_rules_heading", "Auction rules")}
-              <ArrowUpRight size={14} aria-hidden="true" />
-            </button>
-          )}
-
           {user && (
             <button
               type="button"
@@ -217,7 +232,11 @@ export function Sidebar({
               type="button"
               className="sidebar-collapse-toggle"
               onClick={onToggleCollapse}
-              aria-label={isCollapsed ? "Expand sidebar navigation" : "Collapse sidebar navigation"}
+              aria-label={
+                isCollapsed
+                  ? "Expand sidebar navigation"
+                  : "Collapse sidebar navigation"
+              }
               title={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
             >
               {isCollapsed ? (

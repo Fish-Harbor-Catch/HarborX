@@ -272,14 +272,14 @@ test("refresh during and after navigation restores the intended page with no sta
   expect(await page.evaluate(() => window.pageAnimations)).toEqual([]);
 });
 
-test("protected dashboard navigation and public hash links have no page transition", async ({
+test("protected dashboard navigation and public information pages have no page transition", async ({
   page,
 }) => {
   await observeTransitions(page);
   await page.goto("/");
   await content(page, "/");
   await homepageLink(page, "Services");
-  await expect(page).toHaveURL(/#services$/);
+  await expect(page).toHaveURL("/services");
   expect(await page.evaluate(() => window.pageAnimations)).toEqual([]);
   await homepageLink(page, "Login");
   await content(page, "/login");

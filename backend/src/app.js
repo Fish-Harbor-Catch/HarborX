@@ -21,6 +21,15 @@ const fail = (condition, status, message) => {
   if (condition) throw new HttpError(status, message);
 };
 const uuid = z.string().uuid();
+const maxPhotoBytes = 5 * 1024 * 1024;
+const catchPhoto = z.object({
+  mime_type: z.enum(["image/jpeg", "image/png", "image/webp"]),
+  data: z
+    .base64()
+    .min(1)
+    .max(Math.ceil(maxPhotoBytes / 3) * 4),
+});
+const catchJson = express.json({ limit: "7mb" });
 const money = z.coerce
   .number()
   .positive()
@@ -55,6 +64,7 @@ const catchSchema = z.object({
   boat_name: z.string().trim().min(2).max(100),
   arrival_at: z.iso.datetime(),
   notes: z.string().max(1000).default(""),
+  photo: catchPhoto.nullish(),
   image_key: z
     .enum(["tuna", "sardine", "seer", "prawns", "mackerel"])
     .default("tuna"),
@@ -121,7 +131,13 @@ export function createApp(
       cb(null, { origin: originAllowed(req), credentials: true }),
     ),
   );
-  app.use(express.json({ limit: "100kb" }));
+  const json = express.json({ limit: "100kb" });
+  app.use((req, res, next) => {
+    const isCatchWrite =
+      (req.method === "POST" && /^\/api\/lots\/?$/i.test(req.path)) ||
+      (req.method === "PATCH" && /^\/api\/lots\/[^/]+\/?$/i.test(req.path));
+    return isCatchWrite ? next() : json(req, res, next);
+  });
   app.use("/api", (req, res, next) => {
     res.set("Cache-Control", "no-store");
     if (!["GET", "HEAD", "OPTIONS"].includes(req.method) && !originAllowed(req))
@@ -252,8 +268,8 @@ export function createApp(
     fail(!lot, 404, "Auction lot not found.");
     return lot;
   };
-  const effectivePaid = `(SELECT COALESCE(SUM(COALESCE((SELECT pc.corrected_amount FROM payment_corrections pc WHERE pc.payment_id=p.id ORDER BY pc.sequence_no DESC LIMIT 1),p.amount)),0) FROM payments p WHERE p.lot_id=l.id)`;
-  const lotQuery = `SELECT l.*,u.name AS seller_name,w.name AS winner_name, NOW() AS server_time,
+  const lotQuery = `SELECT l.*,u.name AS seller_name,w.name AS winner_name,
+  (SELECT p.version FROM lot_photos p WHERE p.lot_id=l.id) AS photo_version,
   (SELECT COUNT(*)::int FROM bids b WHERE b.lot_id=l.id) AS bid_count,
   ${effectivePaid} AS paid_amount,
   CASE WHEN l.status <> 'closed' THEN '—'
@@ -264,6 +280,47 @@ export function createApp(
   COALESCE(l.final_price,0) - COALESCE(l.commission,0) AS seller_net,
   GREATEST(0, COALESCE(l.final_price,0) - ${effectivePaid}) AS outstanding_balance
   FROM lots l JOIN users u ON u.id=l.seller_id LEFT JOIN users w ON w.id=l.winner_id`;
+  const requireVisible = (lot, user) => {
+    fail(
+      user.role !== "admin" &&
+        lot.seller_id !== user.id &&
+        ["pending", "cancelled", "rejected"].includes(lot.status),
+      403,
+      "This lot is not published.",
+    );
+  };
+  const savePhoto = async (c, lotId, photo) => {
+    if (photo === undefined) return;
+    if (photo === null) {
+      await c.query("DELETE FROM lot_photos WHERE lot_id=$1", [lotId]);
+      return;
+    }
+    const content = Buffer.from(photo.data, "base64");
+    const signatures = {
+      "image/jpeg": () =>
+        content.subarray(0, 3).equals(Buffer.from("ffd8ff", "hex")),
+      "image/png": () =>
+        content.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex")),
+      "image/webp": () =>
+        content.toString("ascii", 0, 4) === "RIFF" &&
+        content.toString("ascii", 8, 12) === "WEBP",
+    };
+    fail(
+      content.length > maxPhotoBytes,
+      413,
+      "Catch photos must be 5 MB or smaller.",
+    );
+    fail(
+      !signatures[photo.mime_type](),
+      400,
+      "Choose a valid JPEG, PNG or WebP catch photo.",
+    );
+    await c.query(
+      `INSERT INTO lot_photos(lot_id,version,mime_type,content) VALUES($1,$2,$3,$4)
+       ON CONFLICT(lot_id) DO UPDATE SET version=EXCLUDED.version,mime_type=EXCLUDED.mime_type,content=EXCLUDED.content`,
+      [lotId, randomUUID(), photo.mime_type, content],
+    );
+  };
   const decorate = (l) => {
     return {
       ...l,
@@ -420,13 +477,7 @@ export function createApp(
         rows: [l],
       } = await db.query(`${lotQuery} WHERE l.id=$1`, [id]);
       fail(!l, 404, "Lot not found.");
-      fail(
-        req.user.role !== "admin" &&
-          l.seller_id !== req.user.id &&
-          ["pending", "cancelled", "rejected"].includes(l.status),
-        403,
-        "This lot is not published.",
-      );
+      requireVisible(l, req.user);
       // Buyers see bid amounts and their own identity; other bidder identities are private.
       const { rows: bids } = await db.query(
         `SELECT b.id,b.amount,b.round,b.created_at,CASE WHEN $2::text='admin' OR b.buyer_id=$3 THEN u.name ELSE 'Verified buyer' END AS buyer_name,(b.buyer_id=$3) AS is_mine FROM bids b JOIN users u ON u.id=b.buyer_id WHERE b.lot_id=$1 ORDER BY b.created_at DESC,b.amount DESC`,
@@ -439,10 +490,29 @@ export function createApp(
       res.json({ lot: decorate(l), bids, events });
     }),
   );
+  app.get(
+    "/api/lots/:id/photo",
+    session,
+    route(async (req, res) => {
+      const id = uuid.parse(req.params.id);
+      const {
+        rows: [photo],
+      } = await db.query(
+        `SELECT l.seller_id,l.status,p.mime_type,p.content FROM lots l
+         LEFT JOIN lot_photos p ON p.lot_id=l.id WHERE l.id=$1`,
+        [id],
+      );
+      fail(!photo, 404, "Lot not found.");
+      requireVisible(photo, req.user);
+      fail(!photo.content, 404, "This lot has no catch photo.");
+      res.type(photo.mime_type).send(Buffer.from(photo.content));
+    }),
+  );
   app.post(
     "/api/lots",
     session,
     roles("seller"),
+    catchJson,
     route(async (req, res) => {
       const d = catchSchema.parse(req.body);
       const id = req.body.client_id
@@ -482,6 +552,7 @@ export function createApp(
             d.image_key,
           ],
         );
+        if (d.photo) await savePhoto(c, id, d.photo);
         await audit(
           c,
           id,
@@ -498,6 +569,7 @@ export function createApp(
     "/api/lots/:id",
     session,
     roles("seller"),
+    catchJson,
     route(async (req, res) => {
       const d = catchSchema.parse(req.body);
       const lot = await db.transaction(async (c) => {
@@ -530,6 +602,7 @@ export function createApp(
             l.id,
           ],
         );
+        await savePhoto(c, l.id, d.photo);
         await audit(
           c,
           l.id,

@@ -3,20 +3,20 @@ import { Download, Fish, MapPin, Anchor, FileText } from "lucide-react";
 import {
   PageHeader,
   PageTitle,
-  PageDescription,
   PageActions,
 } from "../components/ui/PageContainer.jsx";
 import { Card, CardHeader } from "../components/ui/Card.jsx";
 import { money } from "../api.js";
 import { useLanguage } from "../i18n.jsx";
+import { ReportTrends } from "./ReportTrends.jsx";
 
 /**
  * Screen 7: Modernized Reports and Analytics Screen.
  * Provides turnover metrics, fish sales volumes by species,
  * harbor sales summaries, and compliance CSV export.
  */
-export function ReportsScreen({ lots = [], invoices = [] }) {
-  const { lang, t } = useLanguage();
+export function ReportsScreen({ lots = [], users = [] }) {
+  const { t } = useLanguage();
 
   const completed = lots.filter((l) => l.status === "closed");
   const total = completed.reduce((n, l) => n + Number(l.final_price || 0), 0);
@@ -34,10 +34,7 @@ export function ReportsScreen({ lots = [], invoices = [] }) {
   return (
     <>
       <PageHeader>
-        <PageTitle
-          eyebrow={t("reports_eyebrow", "HARBOR OPERATIONS")}
-          description={t("reports_desc", "Auction turnover, commission, and species volume records.")}
-        >
+        <PageTitle>
           {t("reports_title", "Reports")}
         </PageTitle>
 
@@ -58,14 +55,14 @@ export function ReportsScreen({ lots = [], invoices = [] }) {
         <Card variant="stat">
           <span className="muted">{t("reports_stat_commission", "Harbor commission")}</span>
           <strong>LKR {money(totalCommission)}</strong>
-          <small>{t("reports_stat_commission_sub", `Across ${completed.length} completed auctions`, { count: completed.length })}</small>
         </Card>
         <Card variant="stat">
           <span className="muted">{t("reports_stat_weight", "Fish sold")}</span>
           <strong>{money(totalWeight)} kg</strong>
-          <small>{t("reports_stat_weight_sub", `Across ${completed.length} completed auctions`, { count: completed.length })}</small>
         </Card>
       </div>
+
+      <ReportTrends lots={lots} users={users} completed={completed} />
 
       <div className="reports-grid">
         <Card>
@@ -113,7 +110,6 @@ export function ReportsScreen({ lots = [], invoices = [] }) {
           <CardHeader>
             <div>
               <h2>{t("reports_summary_title", "Harbor summary")}</h2>
-              <p>{t("reports_summary_sub", "Recorded sales across locations")}</p>
             </div>
             <MapPin size={20} aria-hidden="true" />
           </CardHeader>

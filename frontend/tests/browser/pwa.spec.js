@@ -140,6 +140,26 @@ test("expired session blocks sync and reauthentication recovers retained drafts"
   await expect(page.locator(".draft-state.pending")).toHaveCount(1);
 });
 
+test("an unlocked seller workspace uploads pending drafts once after reconnecting", async ({ page, context }) => {
+  await signIn(page);
+  await go(page, "My catches");
+  await unlock(page, true);
+  await context.setOffline(true);
+  await expect(page.getByRole("status", { name: "Offline", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Register catch", exact: true }).click();
+  await page.locator('[name="weight"]').fill("28");
+  await page.locator('[name="base_price"]').fill("950");
+  const boat = `Reconnect-${randomUUID().slice(0, 8)}`;
+  await page.locator('[name="boat_name"]').fill(boat);
+  await page.getByRole("button", { name: "Save offline draft", exact: true }).click();
+  await expect(page.locator(".draft-state.pending")).toHaveCount(1);
+  await context.setOffline(false);
+  await expect(page.locator(".draft-state.synced")).toHaveCount(1);
+  await expect(page.locator(".draft-state.pending")).toHaveCount(0);
+  const { lots } = await (await page.request.get("/api/lots")).json();
+  expect(lots.filter((lot) => lot.boat_name === boat)).toHaveLength(1);
+});
+
 test("offline bidding is disabled and never queued", async ({ page, context }) => {
   await signIn(page, "buyer");
   await go(page, "Auctions");

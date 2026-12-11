@@ -2,7 +2,6 @@ import React from "react";
 import {
   PageHeader,
   PageTitle,
-  PageDescription,
 } from "../components/ui/PageContainer.jsx";
 import { AuctionList } from "../components/domain/index.js";
 import { useLanguage } from "../i18n.jsx";
@@ -24,10 +23,7 @@ export function WonLotsScreen({
   return (
     <>
       <PageHeader>
-        <PageTitle
-          eyebrow={t("won_eyebrow", "BUYER PORTAL")}
-          description={t("won_desc", "Completed auction lots awarded to your account.")}
-        >
+        <PageTitle>
           {t("won_title", "Won lots")}
         </PageTitle>
       </PageHeader>

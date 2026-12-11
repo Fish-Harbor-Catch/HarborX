@@ -1,9 +1,8 @@
 import React, { useState } from "react";
-import { Search, Users } from "lucide-react";
+import { Search } from "lucide-react";
 import {
   PageHeader,
   PageTitle,
-  PageDescription,
 } from "../components/ui/PageContainer.jsx";
 import { Card, CardHeader } from "../components/ui/Card.jsx";
 import { Badge } from "../components/ui/Badge.jsx";
@@ -12,6 +11,7 @@ import { EmptyState } from "../components/ui/EmptyState.jsx";
 import { api, initials } from "../api.js";
 import { ROLES_LABEL } from "../components/layout/nav-config.js";
 import { useLanguage } from "../i18n.jsx";
+import { Pagination, usePagination } from "../components/ui/Pagination.jsx";
 
 /**
  * Screen 6: Modernized User Management Screen (Admin).
@@ -21,20 +21,18 @@ import { useLanguage } from "../i18n.jsx";
 export function UsersScreen({ users = [], run, busy = false }) {
   const { lang, t } = useLanguage();
   const [search, setSearch] = useState("");
+  const [roleFilter, setRoleFilter] = useState("all");
 
   const filteredUsers = users.filter((u) =>
-    `${u.name} ${u.email}`.toLowerCase().includes(search.toLowerCase()),
+    (roleFilter === "all" || u.role === roleFilter) &&
+    `${u.name} ${u.email} ${u.boat_name || ""}`.toLowerCase().includes(search.trim().toLowerCase()),
   );
-  const verificationStatus = (u) =>
-    u.verification_status || (u.verified ? "verified" : "pending");
+  const pagination = usePagination(filteredUsers, 12);
 
   return (
     <>
       <PageHeader>
-        <PageTitle
-          eyebrow={t("users_eyebrow", "HARBOR OPERATIONS")}
-          description={t("users_desc", "Manage user accounts and verify buyer bidding access.")}
-        >
+        <PageTitle>
           {t("users_title", "User management")}
         </PageTitle>
       </PageHeader>
@@ -53,13 +51,20 @@ export function UsersScreen({ users = [], run, busy = false }) {
               aria-label={t("users_search_placeholder", "Search users")}
               placeholder={t("users_search_placeholder", "Find a user…")}
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => { setSearch(e.target.value); pagination.setPage(1); }}
             />
           </div>
         </CardHeader>
+        <label className="workspace-filter">
+          {t("users_filter_role", "Filter by role")}
+          <select value={roleFilter} onChange={(event) => { setRoleFilter(event.target.value); pagination.setPage(1); }}>
+            <option value="all">{t("users_all_roles", "All roles")}</option>
+            {Object.entries(ROLES_LABEL).map(([role, label]) => <option key={role} value={role}>{t(`role_${role}`, label)}</option>)}
+          </select>
+        </label>
 
         {filteredUsers.length > 0 ? (
-          <div className="table-wrap">
+          <div className="table-wrap" tabIndex={0} role="region" aria-label={t("users_heading", "Registered accounts")}>
             <table>
               <thead>
                 <tr>
@@ -72,7 +77,7 @@ export function UsersScreen({ users = [], run, busy = false }) {
                 </tr>
               </thead>
               <tbody>
-                {filteredUsers.map((u) => (
+                {pagination.rows.map((u) => (
                   <tr key={u.id}>
                     <td>
                       <div className="user-cell">
@@ -182,11 +187,11 @@ export function UsersScreen({ users = [], run, busy = false }) {
           </div>
         ) : (
           <EmptyState
-            icon={Users}
             title={t("users_empty_title", "No users match your search")}
             text={t("users_empty_desc", "Try searching with a different name or email address.")}
           />
         )}
+        <Pagination {...pagination} />
       </Card>
     </>
   );

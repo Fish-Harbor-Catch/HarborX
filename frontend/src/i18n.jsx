@@ -308,6 +308,12 @@ export const TRANSLATIONS = {
     catch_field_boat: "Boat name / registration",
     catch_field_arrival: "Estimated arrival (device local time)",
     catch_field_notes: "Catch notes",
+    catch_photo_label: "Catch photo",
+    catch_photo_help: "Optional. Use a photo taken after this catch. JPEG, PNG or WebP up to 5 MB.",
+    catch_photo_invalid: "Choose a JPEG, PNG or WebP photo up to 5 MB.",
+    catch_photo_read_error: "Could not open the photo. Choose it again.",
+    catch_photo_clear_error: "Keep current photo selection",
+    catch_photo_remove: "Remove photo",
     catch_notes_placeholder: "Storage, catch condition, or collection details…",
     catch_manager_review_notice: "The manager reviews your catch before publishing. You can edit or withdraw while it awaits review.",
     catch_save_on_device: "Save on device",
@@ -386,6 +392,7 @@ export const TRANSLATIONS = {
 
     // Lot Card
     lot_card_grade: "Grade {grade}",
+    lot_sample_photo: "Sample photo",
     lot_card_live: "Live auction",
     lot_card_round_ended: "Round ended",
     lot_card_awaiting_review: "Awaiting review",
@@ -404,7 +411,7 @@ export const TRANSLATIONS = {
     list_sort_newest: "Newest first",
     list_sort_price: "Price: low to high",
     list_all_lots: "All lots",
-    list_empty_title: "No catches match your filters",
+    list_empty_title: "No catches found",
     list_empty_desc: "Adjust your search terms or filter selection.",
 
     // Auctions Screen
@@ -525,7 +532,7 @@ export const TRANSLATIONS = {
     settings_profile_sub: "Name, phone number, and boat registration.",
     settings_verified: "Verified",
     settings_unverified: "Awaiting verification",
-    settings_lang_title: "Display Language / இடைமுக மொழி / භාෂාව",
+    settings_lang_title: "Display language",
     settings_lang_desc: "Choose English, தமிழ், or සිංහල for the harbor interface",
     settings_name_label: "Full name",
     settings_email_label: "Email address",
@@ -549,7 +556,7 @@ export const TRANSLATIONS = {
 
     // Draft Panel (Offline Drafts)
     draft_panel_title: "Local catch drafts",
-    draft_panel_desc: "Encrypted on this device. Upload only when you choose Sync.",
+    draft_panel_desc: "Encrypted on this device. Pending drafts sync on reconnect while this seller workspace is unlocked.",
     draft_panel_notice: "Use a separate local passphrase, not your account password. It cannot be recovered. Offline access must be renewed online every 12 hours. Shared devices should use separate browser profiles.",
     draft_field_passphrase_cur: "Local draft passphrase",
     draft_field_passphrase_new: "Create local draft passphrase",
@@ -563,7 +570,7 @@ export const TRANSLATIONS = {
     helper_offline: "Offline mode",
     helper_offline_banner: "You're offline. Sellers can save catch drafts here safely. Bidding requires a live connection.",
     helper_sync_ready: "catch drafts saved on this device.",
-    helper_buyer_unverified: "Your buyer account is awaiting manager verification. You can browse auctions while you wait.",
+    helper_buyer_unverified: "Buyer verification pending. You can browse auctions while you wait.",
     helper_round_active: "Active bidding round",
     helper_round_ended: "Round ended",
     helper_highest_bid: "Highest bid / kg",
@@ -887,6 +894,12 @@ export const TRANSLATIONS = {
     catch_field_boat: "படகு பெயர் / பதிவு எண்",
     catch_field_arrival: "எதிர்பார்க்கப்படும் வருகை நேரம்",
     catch_field_notes: "பிடி பற்றிய குறிப்புகள்",
+    catch_photo_label: "பிடித்த மீனின் படம்",
+    catch_photo_help: "விருப்பத்திற்குரியது. இந்தப் பிடிக்குப் பிறகு எடுத்த JPEG, PNG அல்லது WebP படத்தைப் பயன்படுத்துங்கள். அதிகபட்சம் 5 MB.",
+    catch_photo_invalid: "5 MB வரை உள்ள JPEG, PNG அல்லது WebP படத்தைத் தேர்ந்தெடுக்கவும்.",
+    catch_photo_read_error: "படத்தைத் திறக்க முடியவில்லை. மீண்டும் தேர்ந்தெடுக்கவும்.",
+    catch_photo_clear_error: "தற்போதைய படத் தேர்வை வைத்திருங்கள்",
+    catch_photo_remove: "படத்தை அகற்று",
     catch_notes_placeholder: "சேமிப்பு முறை, மீன் நிலை, அல்லது சேகரிப்பு விவரங்கள்…",
     catch_manager_review_notice: "வெளியிடுவதற்கு முன் மேலாளர் சரிபார்ப்பார். மதிப்பாய்வில் இருக்கும் போது திருத்தவோ திரும்பப் பெறவோ முடியும்.",
     catch_save_on_device: "சாதனத்தில் சேமி",
@@ -965,6 +978,7 @@ export const TRANSLATIONS = {
 
     // Lot Card
     lot_card_grade: "தரம் {grade}",
+    lot_sample_photo: "மாதிரிப் படம்",
     lot_card_live: "நேரடி ஏலம்",
     lot_card_round_ended: "சுற்று முடிந்தது",
     lot_card_awaiting_review: "மதிப்பாய்வில்",
@@ -1091,7 +1105,7 @@ export const TRANSLATIONS = {
     settings_profile_sub: "பெயர், தொலைபேசி எண் மற்றும் படகுப் பதிவு.",
     settings_verified: "சரிபார்க்கப்பட்டது",
     settings_unverified: "சரிபார்ப்பிற்காக காத்திருக்கிறது",
-    settings_lang_title: "காட்சி மொழி / Display Language / භාෂාව",
+    settings_lang_title: "காட்சி மொழி",
     settings_lang_desc: "துறைமுக இடைமுகத்திற்கு English, தமிழ், அல்லது සිංහல தேர்வுசெய்யவும்",
     settings_name_label: "முழுப் பெயர்",
     settings_email_label: "மின்னஞ்சல் முகவரி",
@@ -1115,7 +1129,7 @@ export const TRANSLATIONS = {
 
     // Draft Panel (Offline Drafts)
     draft_panel_title: "உள்ளூர் பிடி வரைவுகள்",
-    draft_panel_desc: "இந்தச் சாதனத்தில் குறியாக்கம் செய்யப்பட்டுள்ளது. Sync அழுத்தும் போது மட்டுமே பதிவேற்றப்படும்.",
+    draft_panel_desc: "இந்தச் சாதனத்தில் குறியாக்கம் செய்யப்பட்டுள்ளது. விற்பனையாளர் பணியிடம் திறந்திருக்கும்போது, இணைப்பு திரும்பியதும் நிலுவை வரைவுகள் ஒத்திசைக்கப்படும்.",
     draft_panel_notice: "உங்கள் கணக்கு கடவுச்சொல் அல்லாத தனிப்பட்ட கடவுச்சொல்லைப் பயன்படுத்தவும். இதை மீட்டெடுக்க முடியாது. ஆஃப்லைன் அணுகல் 12 மணிநேரத்திற்கு ஒருமுறை புதுப்பிக்கப்பட வேண்டும்.",
     draft_field_passphrase_cur: "வரைவுக்கான கடவுச்சொல்",
     draft_field_passphrase_new: "புதிய வரைவுக் கடவுச்சொல்லை உருவாக்கவும்",
@@ -1453,6 +1467,12 @@ export const TRANSLATIONS = {
     catch_field_boat: "බෝට්ටුවේ නම / ලියාපදිංචි අංකය",
     catch_field_arrival: "ඇස්තමේන්තුගත පැමිණීමේ වේලාව",
     catch_field_notes: "අස්වැන්න පිළිබඳ සටහන්",
+    catch_photo_label: "අස්වැන්නේ ඡායාරූපය",
+    catch_photo_help: "විකල්පයකි. මෙම මසුන් ඇල්ලූ පසු ගත් JPEG, PNG හෝ WebP ඡායාරූපයක් භාවිත කරන්න. උපරිමය 5 MB.",
+    catch_photo_invalid: "5 MB දක්වා වූ JPEG, PNG හෝ WebP ඡායාරූපයක් තෝරන්න.",
+    catch_photo_read_error: "ඡායාරූපය විවෘත කළ නොහැකි විය. නැවත තෝරන්න.",
+    catch_photo_clear_error: "දැනට තෝරා ඇති ඡායාරූපය තබාගන්න",
+    catch_photo_remove: "ඡායාරූපය ඉවත් කරන්න",
     catch_notes_placeholder: "ගබඩා කිරීම, මසුන්ගේ තත්ත්වය හෝ එකතු කිරීමේ විස්තර…",
     catch_manager_review_notice: "ප්‍රසිද්ධ කිරීමට පෙර කළමනාකරු සමාලෝචනය කරයි. සමාලෝචනයේ පවතින විට සංස්කරණයට හෝ ඉවත් කරගැනීමට හැක.",
     catch_save_on_device: "උපාංගයේ සුරකින්න",
@@ -1531,6 +1551,7 @@ export const TRANSLATIONS = {
 
     // Lot Card
     lot_card_grade: "{grade} ශ්‍රේණිය",
+    lot_sample_photo: "ආදර්ශ ඡායාරූපය",
     lot_card_live: "සජීවී වෙන්දේසිය",
     lot_card_round_ended: "වටය අවසන් විය",
     lot_card_awaiting_review: "සමාලෝචනයේ",
@@ -1657,7 +1678,7 @@ export const TRANSLATIONS = {
     settings_profile_sub: "නම, දුරකථන අංකය සහ බෝට්ටු ලියාපදිංචිය.",
     settings_verified: "තහවුරු කර ඇත",
     settings_unverified: "තහවුරු කරන තෙක් රැඳී සිටියි",
-    settings_lang_title: "භාෂාව / Display Language / காட்சி மொழி",
+    settings_lang_title: "භාෂාව",
     settings_lang_desc: "වරාය පද්ධතිය සඳහා English, தமிழ், හෝ සිංහල තෝරන්න",
     settings_name_label: "සම්පූර්ණ නම",
     settings_email_label: "විද්‍යුත් තැපෑල",
@@ -1681,7 +1702,7 @@ export const TRANSLATIONS = {
 
     // Draft Panel (Offline Drafts)
     draft_panel_title: "දේශීය අස්වනු කෙටුම්පත්",
-    draft_panel_desc: "මෙම උපාංගයේ සංකේතාත්මකව සුරැකී ඇත. Sync තේරූ විට පමණක් උඩුගත වේ.",
+    draft_panel_desc: "මෙම උපාංගයේ සංකේතාත්මකව සුරැකී ඇත. විකුණුම්කරුගේ වැඩබිම අගුළු හැර තිබියදී සම්බන්ධතාව යළි ලැබුණු විට පොරොත්තු කෙටුම්පත් සමමුහුර්ත වේ.",
     draft_panel_notice: "ඔබගේ ගිණුමේ මුරපදය නොවන වෙනම දේශීය මුරපදයක් භාවිත කරන්න. එය නැවත ලබාගත නොහැක. නොබැඳි ප්‍රවේශය සෑම පැය 12 කට වරක් සක්‍රිය කළ යුතුය.",
     draft_field_passphrase_cur: "කෙටුම්පත් මුරපදය",
     draft_field_passphrase_new: "නව කෙටුම්පත් මුරපදයක් සාදන්න",

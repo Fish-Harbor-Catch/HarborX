@@ -34,9 +34,9 @@ test("login photograph and form adapt to desktop, tablet and small mobile", asyn
     ).toBeVisible();
     const photo = page.locator(".auth-photo img").first();
     await expect(photo).toBeVisible();
-    expect(
-      await photo.evaluate((img) => img.complete && img.naturalWidth > 0),
-    ).toBe(true);
+    await expect
+      .poll(() => photo.evaluate((img) => img.complete && img.naturalWidth > 0))
+      .toBe(true);
     await expect(photo).toHaveCSS("object-fit", "cover");
     const imageBox = await page.locator(".auth-photo").boundingBox();
     const panelBox = await page.locator(".auth-form-wrap").boundingBox();
@@ -61,6 +61,11 @@ test("login photograph and form adapt to desktop, tablet and small mobile", asyn
       page.getByLabel("Password", { exact: true }),
     ]) {
       expect((await field.boundingBox()).height).toBeGreaterThanOrEqual(44);
+      expect(
+        await field.evaluate((input) =>
+          parseFloat(getComputedStyle(input).fontSize),
+        ),
+      ).toBeGreaterThanOrEqual(18);
     }
     await page.screenshot({
       path: testInfo.outputPath(`login-${width}.png`),

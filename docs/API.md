@@ -30,6 +30,7 @@ Session IDs are checked against server-side records and expire after 12 hours. M
 | --- | --- | --- | --- |
 | GET | `/lots` | Signed in | Visible lots with seller/winner, bid count, payment balance |
 | GET | `/lots/:id` | Signed in | One visible lot, accepted bids, and events |
+| GET | `/lots/:id/photo` | Signed in | Uploaded photo bytes, subject to the same visibility rules as the lot |
 | POST | `/lots` | Seller | Register pending catch |
 | PATCH | `/lots/:id` | Owning Seller | Edit a pending catch |
 | POST | `/lots/:id/publish` | Auction Officer | Approve pending catch |
@@ -61,6 +62,8 @@ Session IDs are checked against server-side records and expire after 12 hours. M
 ```
 
 `client_id` is optional for ordinary creation. Offline clients must reuse it when retrying a draft. Values are validated using the enums in `backend/src/app.js`. Dates are ISO-8601 UTC timestamps, not device-local strings.
+
+On create or edit, an optional `photo` object accepts `mime_type` and base64 `data` for a JPEG, PNG or WebP image up to 5 MB. An edit can omit `photo` to retain the existing file or send `null` to remove it. Lot reads provide `photo_version` when a photo exists. The binary response is served separately and is excluded from offline caching.
 
 ## Payments, users, and reports
 

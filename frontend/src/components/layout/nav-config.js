@@ -9,6 +9,7 @@ import {
   BarChart3,
   Activity,
   Settings,
+  Ship,
 } from "lucide-react";
 
 /**
@@ -26,6 +27,11 @@ export const NAV = {
   reports: ["Reports", BarChart3],
   activity: ["Activity log", Activity],
   settings: ["Settings", Settings],
+  boats: ["Boats", Ship],
+  myAuctions: ["My auctions", Gavel],
+  live: ["Live auctions", Gavel],
+  sales: ["Sales history", Wallet],
+  purchases: ["Purchase history", Wallet],
 };
 
 export const ROLES_LABEL = {
@@ -41,9 +47,9 @@ export const rolesLabel = ROLES_LABEL;
  * Primary navigation keys organized by user role.
  */
 export const ROLE_NAV_ITEMS = {
-  admin: ["overview", "auctions", "users", "payments", "reports"],
-  seller: ["overview", "catches", "auctions", "payments"],
-  buyer: ["overview", "auctions", "bids", "won", "payments"],
+  admin: ["overview", "auctions", "catches", "users", "boats", "payments", "reports"],
+  seller: ["overview", "boats", "catches", "auctions", "myAuctions", "sales", "payments"],
+  buyer: ["overview", "auctions", "live", "bids", "won", "purchases", "payments"],
 };
 
 /**
