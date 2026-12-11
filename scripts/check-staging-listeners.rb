@@ -7,7 +7,7 @@ def require_guard(condition, message)
 end
 
 workflows = Dir[".github/workflows/*.yml"].to_h do |path|
-  document = YAML.load_file(path)
+  document = YAML.safe_load(File.read(path), aliases: true)
   require_guard(document.is_a?(Hash), "Invalid workflow: #{path}")
   document.fetch("jobs").each_value do |job|
     job.fetch("steps", []).each do |step|
