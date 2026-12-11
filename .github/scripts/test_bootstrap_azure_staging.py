@@ -195,7 +195,7 @@ class BootstrapTests(unittest.TestCase):
         self.assertEqual(result.returncode,0,result.stderr)
         self.assertEqual(result.payload['properties']['environmentMode'],'WorkloadProfiles')
         self.assertEqual(result.payload['properties']['workloadProfiles'],[{'name':'Consumption','workloadProfileType':'Consumption'}])
-        self.assertEqual(result.payload['properties']['appLogsConfiguration'],{'destination':'none'})
+        self.assertEqual(result.payload['properties']['appLogsConfiguration'],{'destination':None})
         self.assertNotIn('vnetConfiguration',result.payload['properties'])
         for stage in ('environment','discover'):
             result,calls=self.run_stage(stage,mode='existing-express',confirmation='CREATE rg-harborx-staging\n')

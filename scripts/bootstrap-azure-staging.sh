@@ -138,7 +138,7 @@ preflight)
 environment)
   confirm environment
   if exists "$ENVIRONMENT_ID"; then owned "$ENVIRONMENT_ID"; else
-    jq -n '{location:"eastasia",tags:{project:"HarborX",purpose:"staging-bootstrap"},properties:{environmentMode:"WorkloadProfiles",workloadProfiles:[{name:"Consumption",workloadProfileType:"Consumption"}],appLogsConfiguration:{destination:"none"},zoneRedundant:false,publicNetworkAccess:"Enabled"}}' > "$RUNNER_TEMP/environment-create.json"
+    jq -n '{location:"eastasia",tags:{project:"HarborX",purpose:"staging-bootstrap"},properties:{environmentMode:"WorkloadProfiles",workloadProfiles:[{name:"Consumption",workloadProfileType:"Consumption"}],appLogsConfiguration:{destination:null},zoneRedundant:false,publicNetworkAccess:"Enabled"}}' > "$RUNNER_TEMP/environment-create.json"
     put "$ENVIRONMENT_ID" 2026-07-01 "$RUNNER_TEMP/environment-create.json"
     az resource wait --ids "$ENVIRONMENT_ID" --api-version 2026-07-01 --created --timeout 1200 --interval 10
   fi
