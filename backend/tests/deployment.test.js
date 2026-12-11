@@ -103,10 +103,15 @@ test("health probes bypass exhausted API limits; liveness is database-independen
   const app = withProxy("", () =>
     createApp({
       ...db,
-      query: async () => {
+      query: async (sql) => {
         calls++;
         if (failing) throw new Error("private connection details");
-        return { rows: [] };
+        // The legacy health response now reads the persisted commission setting.
+        return {
+          rows: sql.startsWith("SELECT commission_rate FROM harbor_settings")
+            ? [{ commission_rate: 5 }]
+            : [],
+        };
       },
     }),
   );

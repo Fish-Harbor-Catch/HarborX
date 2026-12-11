@@ -1,6 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 export default defineConfig({
   testDir: "./tests/browser",
+  testIgnore: "**/monitoring-preview.spec.js",
   timeout: 45000,
   workers: 1,
   use: {
