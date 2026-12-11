@@ -36,6 +36,8 @@ export const money = (n) =>
   new Intl.NumberFormat("en-LK", { maximumFractionDigits: 2 }).format(
     Number(n) || 0,
   );
+export const financialAmount = (n) =>
+  new Intl.NumberFormat("en-LK", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(n) || 0);
 export const date = (v, options = {}) =>
   v
     ? new Date(v).toLocaleString("en-GB", {

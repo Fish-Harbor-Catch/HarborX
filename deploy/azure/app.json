@@ -1,0 +1,132 @@
+{
+  "location": "$LOCATION",
+  "tags": {
+    "project": "HarborX",
+    "purpose": "staging-bootstrap",
+    "bootstrapPhase": "runtime"
+  },
+  "properties": {
+    "environmentId": "$ENVIRONMENT_ID",
+    "workloadProfileName": "Consumption",
+    "configuration": {
+      "activeRevisionsMode": "Multiple",
+      "maxInactiveRevisions": 2,
+      "ingress": {
+        "external": true,
+        "targetPort": 5000,
+        "transport": "auto",
+        "allowInsecure": false,
+        "traffic": [
+          {
+            "revisionName": "$APP--bootstrap",
+            "weight": 100,
+            "latestRevision": false
+          }
+        ]
+      }
+    },
+    "template": {
+      "containers": [
+        {
+          "name": "harborx",
+          "image": "$IMAGE",
+          "resources": {
+            "cpu": 0.25,
+            "memory": "0.5Gi"
+          },
+          "env": [
+            {
+              "name": "NODE_ENV",
+              "value": "production"
+            },
+            {
+              "name": "PORT",
+              "value": "5000"
+            },
+            {
+              "name": "DEMO_SEED",
+              "value": "false"
+            },
+            {
+              "name": "DATABASE_SSL_MODE",
+              "value": "verify-full"
+            },
+            {
+              "name": "HARBORX_DATABASE",
+              "value": "$DATABASE"
+            },
+            {
+              "name": "HARBORX_PG_HOST",
+              "value": "$PG_HOST"
+            },
+            {
+              "name": "DATABASE_URL",
+              "secretRef": "database-url"
+            },
+            {
+              "name": "COOKIE_SECURE",
+              "value": "true"
+            },
+            {
+              "name": "CLIENT_ORIGIN",
+              "value": "$CLIENT_ORIGIN"
+            },
+            {
+              "name": "TRUST_PROXY_CIDRS",
+              "value": "$TRUST_PROXY_CIDRS"
+            },
+            {
+              "name": "COMMISSION_RATE",
+              "value": "5"
+            },
+            {
+              "name": "PAYMENT_DUE_HOURS",
+              "value": "48"
+            },
+            {
+              "name": "JWT_SECRET",
+              "secretRef": "jwt-secret"
+            }
+          ],
+          "probes": [
+            {
+              "type": "Startup",
+              "httpGet": {
+                "path": "/api/health/live",
+                "port": 5000
+              },
+              "periodSeconds": 5,
+              "timeoutSeconds": 3,
+              "failureThreshold": 60
+            },
+            {
+              "type": "Liveness",
+              "httpGet": {
+                "path": "/api/health/live",
+                "port": 5000
+              },
+              "periodSeconds": 10,
+              "timeoutSeconds": 3,
+              "failureThreshold": 3
+            },
+            {
+              "type": "Readiness",
+              "httpGet": {
+                "path": "/api/health/ready",
+                "port": 5000
+              },
+              "periodSeconds": 10,
+              "timeoutSeconds": 3,
+              "failureThreshold": 3
+            }
+          ]
+        }
+      ],
+      "revisionSuffix": "bootstrap",
+      "scale": {
+        "minReplicas": 0,
+        "maxReplicas": 1
+      }
+    }
+  }
+}

@@ -55,6 +55,7 @@ To display a support email on the public Contact Us page, set
 
 ## Documentation
 
+- [Azure Staging Configuration](docs/AZURE-STAGING.md)
 - [Database Migrations, PostgreSQL Tests & CI](docs/DATABASE.md)
 - [Docker & Containerization Guide](docs/DOCKER.md)
 - [Backend API Specification](docs/API.md)

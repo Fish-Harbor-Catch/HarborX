@@ -8,7 +8,6 @@ import { Card, CardHeader } from "../components/ui/Card.jsx";
 import { Badge } from "../components/ui/Badge.jsx";
 import { Button } from "../components/ui/Button.jsx";
 import { EmptyState } from "../components/ui/EmptyState.jsx";
-import { money } from "../api.js";
 import { useLanguage } from "../i18n.jsx";
 import { Pagination, usePagination } from "../components/ui/Pagination.jsx";
 
@@ -28,21 +27,21 @@ export function PaymentsScreen({ invoices = [], role = "seller", onOpen, title, 
   );
   const pagination = usePagination(shown, 12);
 
-  const totalFinalPrice = invoices.reduce(
-    (n, l) => n + Number(l.final_price || 0),
-    0,
-  );
-  const totalPaidAmount = invoices.reduce(
-    (n, l) => n + Number(l.paid_amount || 0),
-    0,
-  );
-  const totalBalance = invoices.reduce(
-    (n, l) => n + Number(l.balance || 0),
-    0,
-  );
+  const sum = (field) => invoices.reduce((total, invoice) => {
+    const [whole, fraction = ""] = String(invoice[field] ?? 0).split(".");
+    return total + BigInt(whole) * 100n + BigInt((fraction + "00").slice(0, 2));
+  }, 0n);
+  const overdue = invoices.filter((invoice) => invoice.payment_status === "Overdue");
+  const overdueCents = overdue.reduce((total, invoice) => {
+    const [whole, fraction = ""] = String(invoice.outstanding_balance ?? 0).split(".");
+    return total + BigInt(whole) * 100n + BigInt((fraction + "00").slice(0, 2));
+  }, 0n);
+  const formatCents = (cents) => `${(cents / 100n).toLocaleString("en-LK")}.${String(cents % 100n).padStart(2, "0")}`;
+  const formatAmount = (value) => formatCents((() => { const [whole, fraction = ""] = String(value ?? 0).split("."); return BigInt(whole) * 100n + BigInt((fraction + "00").slice(0, 2)); })());
 
   return (
     <>
+      <PaymentMonitoringScreen role={role} />
       <PageHeader>
         <PageTitle>
           {title || t("payments_title", "Payments")}
@@ -50,6 +49,8 @@ export function PaymentsScreen({ invoices = [], role = "seller", onOpen, title, 
       </PageHeader>
 
       <div className="stats-grid three" aria-label="Financial overview">
+        <Card variant="stat"><span className="muted">{t("phase5_overdue_balance", "Overdue outstanding balance")}</span><strong>LKR {formatCents(overdueCents)}</strong></Card>
+        <Card variant="stat"><span className="muted">{t("phase5_overdue_count", "Overdue invoices")}</span><strong>{overdue.length}</strong></Card>
         <Card variant="stat">
           <span className="muted">{t("payments_stat_total_value", "Total invoice value")}</span>
           <strong>LKR {money(totalFinalPrice)}</strong>
@@ -73,7 +74,7 @@ export function PaymentsScreen({ invoices = [], role = "seller", onOpen, title, 
             )}
           </div>
           <select
-            aria-label="Filter invoices"
+            aria-label={t("payments_filter_label")}
             value={filter}
             onChange={(e) => { setFilter(e.target.value); pagination.setPage(1); }}
           >
@@ -96,6 +97,10 @@ export function PaymentsScreen({ invoices = [], role = "seller", onOpen, title, 
               );
             })}
           </select>
+          <label>{t("payments_search", "Search payments")}
+            <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t("payments_search_hint", "Search invoice, species or name")} />
+          </label>
+          <button type="button" className="btn secondary" onClick={() => { setSearch(""); setFilter("all"); }}>{t("payments_reset", "Clear search and filters")}</button>
         </CardHeader>
         <label className="workspace-filter">
           {t("payments_search", "Search invoices")}
@@ -110,11 +115,14 @@ export function PaymentsScreen({ invoices = [], role = "seller", onOpen, title, 
                   <th scope="col">{t("payments_th_lot", "Invoice / lot")}</th>
                   <th scope="col">{t("payments_th_buyer", "Buyer")}</th>
                   <th scope="col">{t("payments_th_total", "Total")}</th>
+                  <th scope="col">{t("dashboard_rate", "Commission rate")}</th>
+                  <th scope="col">{t("dashboard_commission", "Harbor commission")}</th>
+                  <th scope="col">{t("dashboard_net", "Seller net proceeds")}</th>
                   <th scope="col">{t("payments_th_paid", "Paid")}</th>
                   <th scope="col">{t("payments_th_balance", "Balance")}</th>
                   <th scope="col">{t("payments_th_status", "Status")}</th>
                   <th scope="col">
-                    <span className="sr-only">Actions</span>
+                    <span className="sr-only">{t("payments_actions")}</span>
                   </th>
                 </tr>
               </thead>
@@ -128,14 +136,20 @@ export function PaymentsScreen({ invoices = [], role = "seller", onOpen, title, 
                       <td>
                         <strong>{l.code}</strong>
                         <small>{speciesLabel}</small>
+                        <small>{t("deadline_original", "Original deadline")}: {deadlineDate(l.original_payment_due_at) || t("deadline_unavailable", "Deadline unavailable")}</small>
+                        <small>{t("deadline_effective", "Payment deadline")}: {deadlineDate(l.payment_due_at) || t("deadline_unavailable", "Deadline unavailable")}</small>
+                        {l.original_payment_due_at && l.payment_due_at && Date.parse(l.original_payment_due_at) !== Date.parse(l.payment_due_at) && <small>{t("deadline_extended", "Deadline extended")}</small>}
+                        {l.payment_status !== "Paid" && (() => { const duration = deadlineDuration(l.payment_due_at, l.server_time, clock - anchor); return duration ? <small>{duration.overdue ? t("deadline_overdue", "Overdue by") : t("deadline_remaining", "Time remaining")}: {duration.hours}{t("deadline_hours", "h")} {duration.minutes}{t("deadline_minutes", "m")}</small> : <small>{t("deadline_context_unavailable", "Deadline or server time unavailable")}</small>; })()}
                       </td>
                       <td>{l.winner_name}</td>
                       <td>
-                        LKR {money(l.final_price)}
-                        <small>{t("payments_th_commission", "Commission")}: {money(l.commission)}</small>
+                        LKR {formatAmount(l.final_price)}
                       </td>
-                      <td>{money(l.paid_amount)}</td>
-                      <td>{money(l.balance)}</td>
+                      <td>{l.commission_rate}%</td>
+                      <td>LKR {formatAmount(l.commission)}</td>
+                      <td>LKR {formatAmount(l.seller_net)}</td>
+                      <td>LKR {formatAmount(l.paid_amount)}</td>
+                      <td>LKR {formatAmount(l.outstanding_balance)}</td>
                       <td>
                         <Badge status={l.payment_status} />
                       </td>
