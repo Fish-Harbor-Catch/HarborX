@@ -393,6 +393,9 @@ Contributor role is created:
 export AZURE_CLIENT_ID=$(az ad app create --display-name harborx-staging-cd \
   --sign-in-audience AzureADMyOrg --query appId -o tsv)
 az ad sp create --id "$AZURE_CLIENT_ID" --query id -o tsv
+# Read the actual GitHub OIDC configuration; review the full subject before use.
+gh api "repos/$GITHUB_REPOSITORY/actions/oidc/customization/sub"
+export AZURE_FEDERATED_SUBJECT='repo:Fish-Harbor-Catch@353226842/HarborX@1447953972:environment:staging'
 bash scripts/bootstrap-azure-staging.sh oidc
 bash scripts/bootstrap-azure-staging.sh github
 ```
@@ -402,7 +405,13 @@ subscription tenant before calling tenant-scoped `az ad` commands, which do not
 accept `--subscription`. It does not change the active account or directory.
 
 The OIDC stage checks/creates issuer `https://token.actions.githubusercontent.com`,
-subject `repo:Fish-Harbor-Catch/HarborX:environment:staging` (actual repo configurable),
+the explicitly reviewed `AZURE_FEDERATED_SUBJECT` for this repository's staging
+environment. GitHub's immutable subject includes the owner/repository IDs, so do
+not assume the older name-only format. The stage rejects a missing or foreign
+subject and stops on existing federation drift; it does not silently replace it.
+The approved HarborX subject is
+`repo:Fish-Harbor-Catch@353226842/HarborX@1447953972:environment:staging`.
+The federation uses
 audience `api://AzureADTokenExchange`. Four custom roles have this RG as their
 assignable scope and are assigned only at the individual resource IDs:
 

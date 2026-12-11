@@ -275,9 +275,19 @@ baseline)
 oidc)
   confirm oidc
   : "${AZURE_CLIENT_ID:?Create dedicated Entra app/SP once as documented; reuse client ID on reruns}"
+  [[ -n "${AZURE_FEDERATED_SUBJECT:-}" ]] || fail 'Set the exact reviewed GitHub staging OIDC subject.'
+  python3 - "$REPO" "$AZURE_FEDERATED_SUBJECT" <<'PY'
+import re, sys
+owner, repo = sys.argv[1].split('/')
+subject = sys.argv[2]
+legacy = 'repo:' + owner + '/' + repo + ':environment:staging'
+immutable = r'repo:' + re.escape(owner) + r'@[0-9]+/' + re.escape(repo) + r'@[0-9]+:environment:staging'
+if subject != legacy and not re.fullmatch(immutable, subject):
+    sys.exit('Federation subject must target this repository and staging environment.')
+PY
   principal=$(graph sp show --id "$AZURE_CLIENT_ID" --query id -o tsv)
   graph app federated-credential list --id "$AZURE_CLIENT_ID" -o json > "$RUNNER_TEMP/federation.json"
-  jq -n --arg subject "repo:$REPO:environment:staging" '{name:"harborx-staging",issuer:"https://token.actions.githubusercontent.com",subject:$subject,audiences:["api://AzureADTokenExchange"]}' > "$RUNNER_TEMP/federation-desired.json"
+  jq -n --arg subject "$AZURE_FEDERATED_SUBJECT" '{name:"harborx-staging",issuer:"https://token.actions.githubusercontent.com",subject:$subject,audiences:["api://AzureADTokenExchange"]}' > "$RUNNER_TEMP/federation-desired.json"
   if jq -e 'any(.[]; .name=="harborx-staging")' "$RUNNER_TEMP/federation.json" >/dev/null; then
     jq -e --slurpfile d "$RUNNER_TEMP/federation-desired.json" 'any(.[]; .name==$d[0].name and .issuer==$d[0].issuer and .subject==$d[0].subject and .audiences==$d[0].audiences)' "$RUNNER_TEMP/federation.json" >/dev/null || fail 'Federation drift.'
   else
