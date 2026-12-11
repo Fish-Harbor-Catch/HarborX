@@ -150,6 +150,10 @@ function HarborApp() {
     setCatchForm(null);
   }, [location.pathname]);
   const sessionGeneration = useRef(0);
+  // Do not re-enter React's view-transition boundary when leaving a protected
+  // workspace: WebKit can discard the guest route during that transition.
+  const hadAuthenticatedSession = useRef(false);
+  if (user) hadAuthenticatedSession.current = true;
   function clearPrivateView() {
     sessionGeneration.current++;
     setSelected(null);
@@ -410,6 +414,7 @@ function HarborApp() {
         )}
         <ApplicationRoutes
           user={user}
+          nativeTransitions={!hadAuthenticatedSession.current}
           offline={offline}
           preferOffline={Boolean(offline && (localMode || !online))}
           auth={

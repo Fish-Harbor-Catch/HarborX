@@ -6,6 +6,8 @@ import request from 'supertest';
 import { createDatabase } from '../../src/db.js';
 import { createApp } from '../../src/app.js';
 import { seedDemo, DEMO_PASSWORD } from '../../src/seed.js';
+import { financialReport } from '../../src/reports.js';
+import { cleanupExpiredSessions } from '../../src/session-cleanup.js';
 
 const raw = process.env.TEST_DATABASE_URL;
 if (!raw) throw new Error('TEST_DATABASE_URL is required; no embedded fallback is allowed.');
@@ -237,4 +239,52 @@ test('PostgreSQL forced lock orders serialize extension against settlement and c
     if(paymentId){assert.equal(Number(state.payments[0].amount),60000);assert.equal(state.corrections.length,1);}
     assert.equal(Number((await db.query("SELECT count(*) AS n FROM audit_events WHERE lot_id=$1 AND action='Payment deadline extended'",[id])).rows[0].n),state.extensions.length);
   }
+});
+
+test('PostgreSQL reporting uses stored invoice snapshots and signed collection movements', async () => {
+  const id=await invoice();
+  const payment=await admin.post(`/api/lots/${id}/payments`).send({amount:60000,method:'cash',reference:'PG-REPORT',request_key:randomUUID()});assert.equal(payment.status,201);
+  assert.equal((await admin.post(`/api/lots/${id}/payments/${payment.body.payment.id}/corrections`).send({corrected_amount:45000,reason:'Reporting correction',request_key:randomUUID()})).status,201);
+  const date=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Colombo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  const response=await admin.get('/api/reports/analytics').query({period:'daily',date,search:'PG-REPORT'});assert.equal(response.status,200);
+  const invoiceRow=(await admin.get('/api/reports/analytics').query({period:'daily',date})).body.rows.find(row=>row.id===id);assert.ok(invoiceRow);assert.equal(Number(invoiceRow.final_price),100000);assert.equal(Number(invoiceRow.paid_amount),45000);assert.equal(Number(invoiceRow.outstanding_balance),55000);
+  const collection=await admin.get('/api/reports/analytics/export').query({period:'daily',date,type:'collections'});assert.equal(collection.status,200);assert.match(collection.text,/PG-REPORT/);assert.match(collection.text,/-15000/);
+  assert.equal((await seller.get('/api/reports/analytics').query({period:'daily',date})).status,403);
+});
+
+test('PostgreSQL financial reporting retains one repeatable-read snapshot during payment', async () => {
+  const id=await invoice(), lot=(await admin.get(`/api/lots/${id}`)).body.lot;
+  const date=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Colombo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  let entered,release;const reached=new Promise(r=>{entered=r}),gate=new Promise(r=>{release=r});let paused=false;
+  const wrapped={...db,transaction:fn=>db.transaction(client=>fn({query:async(sql,parameters)=>{const result=await client.query(sql,parameters);if(!paused&&sql.includes('AS auction_count')&&sql.includes('AS inconsistent')){paused=true;entered();await gate;}return result;}}))};
+  const pending=financialReport(wrapped,{period:'daily',date,search:lot.code});await reached;
+  try{assert.equal((await admin.post(`/api/lots/${id}/payments`).send({amount:25000,method:'cash',reference:'REPORT-SNAPSHOT',request_key:randomUUID()})).status,201);}finally{release();}
+  const old=await pending;assert.equal(Number(old.summary.paid),0);assert.equal(Number(old.rows[0].paid_amount),0);
+  const fresh=await financialReport(db,{period:'daily',date,search:lot.code});assert.equal(Number(fresh.summary.paid),25000);assert.equal(Number(fresh.rows[0].paid_amount),25000);
+});
+
+test('PostgreSQL expired session cleanup preserves active sessions', async () => {
+  const user=(await admin.get('/api/auth/me')).body.user, expired=randomUUID(),active=randomUUID();
+  await db.query("INSERT INTO auth_sessions(id,user_id,expires_at) VALUES($1,$3,NOW()-INTERVAL '1 hour'),($2,$3,NOW()+INTERVAL '1 hour')",[expired,active,user.id]);
+  await cleanupExpiredSessions(db,500);
+  assert.equal((await db.query('SELECT id FROM auth_sessions WHERE id=$1',[expired])).rows.length,0);assert.equal((await db.query('SELECT id FROM auth_sessions WHERE id=$1',[active])).rows.length,1);assert.equal((await admin.get('/api/auth/me')).status,200);
+});
+
+test('PostgreSQL reporting benchmark preserves totals for the isolated thousand-invoice fixture', async () => {
+  const secondSeller=randomUUID(),actor=(await admin.get('/api/auth/me')).body.user.id;
+  await db.query("INSERT INTO users(id,name,email,password_hash,role,verified,verification_status) VALUES($1,'Benchmark seller',$2,'fixture','seller',TRUE,'verified')",[secondSeller,`${secondSeller}@example.invalid`]);
+  await db.query(`UPDATE lots SET actual_weight=weight,species=CASE WHEN substring(code from 10)::int%2=0 THEN 'Sardine' ELSE 'Tuna' END,seller_id=CASE WHEN substring(code from 10)::int%2=0 THEN $1 ELSE seller_id END,commission=CASE WHEN substring(code from 10)::int%2=0 THEN 8 ELSE 5 END,commission_rate=CASE WHEN substring(code from 10)::int%2=0 THEN 8 ELSE 5 END,closed_at=NOW()-(5+substring(code from 10)::int%3)*INTERVAL '1 hour' WHERE code LIKE 'PG-BENCH-%'`,[secondSeller]);
+  await db.query("UPDATE payments SET method=CASE WHEN substring(l.code from 10)::int%2=0 THEN 'bank_transfer' ELSE 'cash' END FROM lots l WHERE l.id=payments.lot_id AND l.code LIKE 'PG-BENCH-%'");
+  await db.query("INSERT INTO payment_corrections(id,payment_id,previous_amount,corrected_amount,reason,actor_id,request_key,created_at) SELECT gen_random_uuid(),p.id,40,0,'Benchmark reversal',$1,gen_random_uuid(),NOW() FROM payments p JOIN lots l ON l.id=p.lot_id WHERE l.code='PG-BENCH-3'",[actor]);
+  const format=date=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Colombo',year:'numeric',month:'2-digit',day:'2-digit'}).format(date);
+  const query={period:'custom',start_date:format(new Date(Date.now()-86400000)),end_date:format(new Date()),search:'PG-BENCH'};
+  const times=[];let result;
+  for(let i=0;i<3;i++){const start=performance.now();result=await admin.get('/api/reports/analytics').query(query);times.push(performance.now()-start);assert.equal(result.status,200);}
+  assert.equal(result.body.summary.auction_count,1000);assert.equal(Number(result.body.summary.gross),100000);assert.equal(Number(result.body.summary.commission),6500);assert.equal(Number(result.body.summary.seller_net),93500);assert.equal(Number(result.body.summary.paid),47460);assert.equal(Number(result.body.summary.outstanding),52540);assert.equal(result.body.summary.sellers,2);
+  const collectionStart=performance.now(),collection=await admin.get('/api/reports/analytics').query({...query,method:'cash',event_type:'reversal'}),collectionMs=performance.now()-collectionStart;assert.equal(collection.status,200);assert.equal(collection.body.activity.event_count,1);assert.equal(Number(collection.body.activity.net),-40);
+  const filteredStart=performance.now(),filtered=await admin.get('/api/reports/analytics').query({...query,species:'Sardine'}),filteredMs=performance.now()-filteredStart;assert.equal(filtered.status,200);assert.equal(filtered.body.summary.auction_count,500);assert.equal(Number(filtered.body.summary.gross),50000);
+  const start=performance.now(),csv=await admin.get('/api/reports/analytics/export').query({...query,type:'auctions'}),exportMs=performance.now()-start;assert.equal(csv.status,200);assert.equal(csv.text.split('\r\n').length,1001);
+  console.log(`PostgreSQL report benchmark: invoices=1000 sellers=2 buyers=10 species=2 payments=750 corrections=250 reversals=1 report_ms=${times.map(n=>n.toFixed(1)).join(',')} collection_ms=${collectionMs.toFixed(1)} filtered_ms=${filteredMs.toFixed(1)} export_ms=${exportMs.toFixed(1)} report_bytes=${Buffer.byteLength(JSON.stringify(result.body))} csv_bytes=${Buffer.byteLength(csv.text)}`);
+  const plans=[];const profiled={...db,transaction:fn=>db.transaction(client=>fn({query:async(sql,values)=>{const result=await client.query(sql,values);if(sql.startsWith('WITH ')){const explained=(await client.query(`EXPLAIN (ANALYZE, FORMAT JSON) ${sql}`,values)).rows[0]['QUERY PLAN'][0];plans.push({kind:sql.includes('SELECT * FROM cohort')?'invoice_page':sql.includes('activity_events')?'activity':sql.includes('AS auction_count')?'aggregate':'other',ms:explained['Execution Time'],node:explained.Plan['Node Type']});}return result;}}))};
+  const profile=await financialReport(profiled,{...query,species:'Sardine'});assert.equal(profile.summary.auction_count,500);plans.sort((a,b)=>b.ms-a.ms);console.log('PostgreSQL filtered report slowest plans:',JSON.stringify(plans.slice(0,3)));
 });

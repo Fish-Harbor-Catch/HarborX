@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { z, ZodError } from "zod";
 import { hashPassword, checkPassword, publicUser } from "./security.js";
 import { reconstructPaymentHistory } from "./payment-overdue-history.js";
+import { financialReport } from "./reports.js";
 
 export class HttpError extends Error {
   constructor(status, message) {
@@ -72,6 +73,8 @@ export function createApp(
   const production = process.env.NODE_ENV === "production";
   const previewEnabled = !production && (testing || ["development", "test"].includes(process.env.NODE_ENV)) && monitoringPreview === "true";
   const secureCookie = production && process.env.COOKIE_SECURE !== "false";
+  // Use the same password verification work for missing and disabled accounts.
+  const dummyPasswordHash = hashPassword(randomBytes(32).toString("hex"));
   const origins = (
     process.env.CLIENT_ORIGIN || "http://localhost:5173,http://127.0.0.1:5173"
   )
@@ -87,6 +90,7 @@ export function createApp(
   app.disable("x-powered-by");
   app.use(
     helmet({
+      strictTransportSecurity: production && secureCookie ? { maxAge: 15552000 } : false,
       contentSecurityPolicy: {
         directives: {
           defaultSrc: ["'self'"],
@@ -104,18 +108,18 @@ export function createApp(
       },
     }),
   );
-  const originAllowed = (req) => {
-    const origin = req.headers.origin;
-    if (!origin || origins.includes(origin)) return true;
+  const trustedOrigin = (origin, req) => {
+    if (origins.includes(origin)) return true;
     try {
       const u = new URL(origin);
       return (
-        ["http:", "https:"].includes(u.protocol) && u.host === req.get("host")
+        u.origin === origin && u.protocol === `${req.protocol}:` && u.host === req.get("host")
       );
     } catch {
       return false;
     }
   };
+  const originAllowed = (req) => !req.headers.origin || trustedOrigin(req.headers.origin, req);
   app.use(
     cors((req, cb) =>
       cb(null, { origin: originAllowed(req), credentials: true }),
@@ -124,8 +128,15 @@ export function createApp(
   app.use(express.json({ limit: "100kb" }));
   app.use("/api", (req, res, next) => {
     res.set("Cache-Control", "no-store");
-    if (!["GET", "HEAD", "OPTIONS"].includes(req.method) && !originAllowed(req))
-      return next(new HttpError(403, "This browser origin is not allowed."));
+    if (!["GET", "HEAD", "OPTIONS"].includes(req.method)) {
+      if (!originAllowed(req) || (!req.headers.origin && req.get("sec-fetch-site") === "cross-site"))
+        return next(new HttpError(403, "This browser origin is not allowed."));
+      if (!req.headers.origin && req.get("referer")) {
+        let origin;
+        try { origin = new URL(req.get("referer")).origin; } catch { return next(new HttpError(403, "This browser origin is not allowed.")); }
+        if (!trustedOrigin(origin, req)) return next(new HttpError(403, "This browser origin is not allowed."));
+      }
+    }
     next();
   });
   // Register probes before the API limiter; GET also supports HEAD in Express.
@@ -270,6 +281,13 @@ export function createApp(
       balance: Number(l.outstanding_balance),
     };
   };
+  const visibleLot = (l, user) => {
+    const result = decorate(l);
+    if (user.role !== "admin" && l.highest_buyer_id !== user.id) delete result.highest_buyer_id;
+    if (user.role === "admin" || l.seller_id === user.id || l.winner_id === user.id) return result;
+    for (const field of ["paid_amount", "balance", "outstanding_balance", "payment_status", "payment_due_at", "original_payment_due_at", "commission", "commission_rate", "seller_net"]) delete result[field];
+    return result;
+  };
   app.get(
     "/api/health",
     route(async (req, res) => {
@@ -338,13 +356,14 @@ export function createApp(
     route(async (req, res) => {
       const { email, password } = z
         .object({
-          email: z.email().transform((x) => x.toLowerCase()),
+          email: z.email().max(254).transform((x) => x.toLowerCase()),
           password: z.string().max(128),
         })
         .parse(req.body);
       const { u, sid } = await db.transaction(async (c) => {
         const { rows: [u] } = await c.query("SELECT * FROM users WHERE email=$1 FOR UPDATE", [email]);
-        fail(!u || !u.active || !checkPassword(password, u.password_hash), 401, "Incorrect email or password.");
+        const passwordMatches = checkPassword(password, u?.password_hash || dummyPasswordHash);
+        fail(!u || !u.active || !passwordMatches, 401, "Incorrect email or password.");
         return { u, sid: await createSession(c, u.id) };
       });
       setSession(res, u, sid);
@@ -408,7 +427,7 @@ export function createApp(
         `${lotQuery} WHERE ($1::text='admin' OR l.seller_id=$2 OR l.status NOT IN ('pending','cancelled','rejected')) ORDER BY l.created_at DESC`,
         [req.user.role, req.user.id],
       );
-      res.json({ lots: rows.map(decorate) });
+      res.json({ lots: rows.map((lot) => visibleLot(lot, req.user)) });
     }),
   );
   app.get(
@@ -432,11 +451,12 @@ export function createApp(
         `SELECT b.id,b.amount,b.round,b.created_at,CASE WHEN $2::text='admin' OR b.buyer_id=$3 THEN u.name ELSE 'Verified buyer' END AS buyer_name,(b.buyer_id=$3) AS is_mine FROM bids b JOIN users u ON u.id=b.buyer_id WHERE b.lot_id=$1 ORDER BY b.created_at DESC,b.amount DESC`,
         [id, req.user.role, req.user.id],
       );
+      const financialAccess = req.user.role === "admin" || l.seller_id === req.user.id || l.winner_id === req.user.id;
       const { rows: events } = await db.query(
-        "SELECT action,detail,created_at FROM audit_events WHERE lot_id=$1 ORDER BY created_at DESC LIMIT 30",
-        [id],
+        "SELECT action,detail,created_at FROM audit_events WHERE lot_id=$1 AND ($2::boolean OR action NOT IN ('Payment recorded','Payment corrected','Payment deadline extended')) ORDER BY created_at DESC LIMIT 30",
+        [id, financialAccess],
       );
-      res.json({ lot: decorate(l), bids, events });
+      res.json({ lot: visibleLot(l, req.user), bids, events });
     }),
   );
   app.post(
@@ -615,7 +635,7 @@ export function createApp(
     roles("buyer"),
     route(async (req, res) => {
       const { rows } = await db.query(
-        "SELECT b.*,l.code,l.species,l.status,l.highest_bid,l.winner_id,l.highest_buyer_id,l.round_ends_at FROM bids b JOIN lots l ON l.id=b.lot_id WHERE b.buyer_id=$1 ORDER BY b.created_at DESC",
+        "SELECT b.*,l.code,l.species,l.status,l.highest_bid,l.winner_id,CASE WHEN l.highest_buyer_id=$1 THEN l.highest_buyer_id ELSE NULL END AS highest_buyer_id,l.round_ends_at FROM bids b JOIN lots l ON l.id=b.lot_id WHERE b.buyer_id=$1 ORDER BY b.created_at DESC",
         [req.user.id],
       );
       res.json({ bids: rows });
@@ -1129,7 +1149,7 @@ export function createApp(
     session,
     route(async (req, res) => {
       const { rows } = await db.query(
-        `SELECT a.action,a.detail,a.created_at,l.code FROM audit_events a LEFT JOIN lots l ON l.id=a.lot_id WHERE $1::text='admin' OR l.seller_id=$2 OR l.winner_id=$2 OR a.actor_id=$2 ORDER BY a.created_at DESC LIMIT 25`,
+        `SELECT a.action,a.detail,a.created_at,l.code FROM audit_events a LEFT JOIN lots l ON l.id=a.lot_id WHERE ($1::text='admin' OR l.seller_id=$2 OR l.winner_id=$2 OR a.actor_id=$2) AND ($1::text='admin' OR l.seller_id=$2 OR l.winner_id=$2 OR a.action NOT IN ('Payment recorded','Payment corrected','Payment deadline extended')) ORDER BY a.created_at DESC LIMIT 25`,
         [req.user.role, req.user.id],
       );
       res.json({ events: rows });
@@ -1169,6 +1189,35 @@ export function createApp(
     });
     res.json(result);
   }));
+  app.get('/api/reports/analytics', session, roles('admin'), route(async (req, res) => {
+    res.set('Cache-Control', 'private, no-store');
+    res.json(await financialReport(db, req.query));
+  }));
+  app.get('/api/reports/analytics/export', session, roles('admin'), route(async (req, res) => {
+    const type = String(req.query.type || 'auctions');
+    const formats = {
+      auctions: ['code','species','closed_at','actual_weight','highest_bid','final_price','commission_rate','commission','seller_net','paid_amount','outstanding_balance','payment_status','buyer_name','seller_name'],
+      commission: ['code','species','closed_at','final_price','commission_rate','commission'],
+      sellers: ['seller_name','auction_count','quantity','gross','commission','seller_net','outstanding'],
+      outstanding: ['code','species','buyer_name','final_price','paid_amount','outstanding_balance','original_payment_due_at','payment_due_at','payment_status'],
+      species: ['species','catch_count','recorded_quantity','auction_count','quantity','gross','average_price'],
+      summary: ['auction_count','gross','commission','seller_net','paid','outstanding','overdue','quantity'],
+      collections: ['id','reference','code','buyer_name','seller_name','method','original_amount','amount','recorded_at','event_type','species'],
+    };
+    if (!Object.hasOwn(formats, type)) throw new HttpError(400, 'Invalid report export type.');
+    const report = await financialReport(db, { ...req.query, page: 1, limit: 10000 }, { exportRows: true });
+    if ((type === 'collections' && report.activity.inconsistent) || (type !== 'collections' && report.summary.inconsistent)) throw new HttpError(409, 'Report data is inconsistent and cannot be exported.');
+    const columns = formats[type];
+    const textColumns = new Set(['id','reference','code','species','closed_at','recorded_at','original_payment_due_at','payment_due_at','payment_status','seller_name','buyer_name','method','event_type']);
+    const rows = type === 'summary' ? [report.summary] : type === 'collections' ? report.activity_rows : type === 'sellers' ? report.sellers : type === 'species' ? report.species_report : type === 'outstanding' ? report.rows.filter(row => /^[+]?\d/.test(String(row.outstanding_balance)) && !/^[+]?0+(?:\.0+)?$/.test(String(row.outstanding_balance))) : report.rows;
+    const cell = (value, text) => {
+      let s = value instanceof Date ? value.toISOString() : String(value ?? '');
+      if (text && /^[\s\x00-\x1f]*[=+@\-\t\r\n]/.test(s)) s = `'${s}`;
+      return `"${s.replaceAll('"', '""')}"`;
+    };
+    res.set({ 'Cache-Control': 'private, no-store', 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="harborx-${type}.csv"` });
+    res.send('\uFEFF' + [columns.join(','), ...rows.map(row => columns.map(name => cell(row[name], textColumns.has(name))).join(','))].join('\r\n'));
+  }));
   app.get(
     "/api/reports",
     session,
@@ -1187,9 +1236,9 @@ export function createApp(
     roles("admin"),
     route(async (req, res) => {
       const { rows } = await db.query(`${lotQuery} ORDER BY l.created_at DESC`);
-      const cell = (v) => {
+      const cell = (v, text = true) => {
         let s = String(v ?? "");
-        if (/^[=+@\-\t\r]/.test(s)) s = "'" + s;
+        if (text && /^[\s\x00-\x1f]*[=+@\-\t\r\n]/.test(s)) s = "'" + s;
         return '"' + s.replaceAll('"', '""') + '"';
       };
       const columns = [
@@ -1221,7 +1270,7 @@ export function createApp(
               columns.join(","),
               ...rows
                 .map(decorate)
-                .map((l) => columns.map((k) => cell(l[k])).join(",")),
+                .map((l) => columns.map((k) => cell(l[k], !['weight', 'actual_weight', 'round', 'highest_bid', 'final_price', 'commission', 'paid_amount'].includes(k))).join(",")),
             ].join("\r\n"),
         );
     }),
@@ -1258,7 +1307,7 @@ export function createApp(
         .json({ error: "This email or record already exists." });
     if (err.type === "entity.parse.failed")
       return res.status(400).json({ error: "Invalid JSON request." });
-    if (!err.status && !testing) console.error(err);
+    if (!err.status && !testing) console.error("API request failed", typeof err.code === "string" && /^[A-Z0-9_]{1,32}$/.test(err.code) ? err.code : "internal");
     res.status(err.status || 500).json({
       error: err.status
         ? err.message

@@ -5,7 +5,7 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createServer } from "vite";
 
-let vite, LoginPage, RegisterPage, LanguageProvider, PaymentsScreen, SettingsScreen, LotModal, TRANSLATIONS, PaymentHistoricalInfo, PaymentMonitoringScreen;
+let vite, LoginPage, RegisterPage, LanguageProvider, PaymentsScreen, SettingsScreen, LotModal, TRANSLATIONS, PaymentHistoricalInfo, PaymentMonitoringScreen, ReportsScreen, ActivityList, Modal;
 before(async () => {
   // Transform the real JSX with the project's existing Vite tooling.
   vite = await createServer({
@@ -27,6 +27,32 @@ before(async () => {
   ({ LotModal } = await vite.ssrLoadModule("/src/App.jsx"));
   ({ PaymentHistoricalInfo } = await vite.ssrLoadModule("/src/PaymentHistoricalInfo.jsx"));
   ({ PaymentMonitoringScreen } = await vite.ssrLoadModule("/src/screens/PaymentMonitoringScreen.jsx"));
+  ({ ReportsScreen } = await vite.ssrLoadModule("/src/screens/ReportsScreen.jsx"));
+  ({ ActivityList } = await vite.ssrLoadModule("/src/components/domain/ActivityList.jsx"));
+  ({ Modal } = await vite.ssrLoadModule("/src/components/ui/Modal.jsx"));
+});
+test("modal close control renders in the selected language", () => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  try {
+    for (const language of ["en", "ta", "si"]) {
+      Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: () => language } });
+      const html = render(Modal, { title: "Test" });
+      assert.ok(html.includes(`aria-label="${TRANSLATIONS[language].modal_close_dialog}"`), language);
+    }
+  } finally {
+    if (previous) Object.defineProperty(globalThis, "localStorage", previous);
+    else delete globalThis.localStorage;
+  }
+});
+test('activity user text is escaped instead of rendered as executable HTML', () => {
+  const html=render(ActivityList,{events:[{action:'Payment recorded',detail:'<img src=x onerror=alert(1)>',code:'<script>alert(2)</script>',created_at:'2026-01-01T00:00:00Z'}]});
+  assert.ok(html.includes('&lt;img'));assert.ok(html.includes('&lt;script&gt;'));assert.doesNotMatch(html,/<script>|<img src=x/);
+});
+test('report screen renders accessible report sections and period controls', () => {
+  const html = render(ReportsScreen, {});
+  for (const label of ['Financial overview','Report sections','Recorded payment activity']) assert.ok(html.includes(label), label);
+  assert.match(html, /name="period"/);
+  assert.match(html, /aria-current="page"/);
 });
 test("historical preview renders recorded settlement and unknown attribution", () => {
   const html = render(PaymentHistoricalInfo, { historical: { historical_evidence: "buyer_attribution_unknown", recorded_overdue_occurrences: ["2025-01-01T00:00:00Z"], recorded_settlement_at: "2025-01-02T00:00:00Z", recorded_late_settlement: true } });

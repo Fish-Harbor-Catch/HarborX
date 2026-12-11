@@ -78,8 +78,15 @@ async function content(page, path) {
   return heading;
 }
 async function homepageLink(page, label) {
-  const menu = page.getByRole("button", { name: "Open menu", exact: true });
-  if (await menu.isVisible()) await menu.click();
+  // Anchor navigation can leave the mobile header outside the viewport.
+  // Return to it before checking whether its navigation drawer must be opened.
+  await page.locator(".hx-public header").scrollIntoViewIfNeeded();
+  const menu = page.locator(".hx-public header .menu-toggle");
+  if (await menu.isVisible()) {
+    // Hash navigation closes the drawer in a React effect; wait for it before reopening.
+    await expect(menu).toHaveAttribute("aria-expanded", "false");
+    await menu.click();
+  }
   await page
     .locator(".hx-public header")
     .getByRole("link", { name: label, exact: true })

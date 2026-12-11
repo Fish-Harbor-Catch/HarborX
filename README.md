@@ -45,6 +45,19 @@ npm run dev
 - **Frontend:** [http://localhost:5173](http://localhost:5173)
 - **Backend API:** [http://localhost:5050](http://localhost:5050)
 
+The frontend is React/Vite; the Node.js/Express backend supports PostgreSQL and a local embedded PGlite development database. Copy `backend/.env.example` to `backend/.env` when configuring a local backend. Set `DATABASE_URL` for PostgreSQL and use a strong `JWT_SECRET`; do not commit real credentials. Versioned migrations run at backend startup and can also be applied with `npm run db:migrate`. See the database guide before connecting an existing database.
+
+HarborX supports buyer verification, designated auction operations, payments and corrections, configurable commission, deadline extensions, and Admin financial reports and CSV exports. Offline catch drafts are available in the PWA; financial actions require the server.
+
+```bash
+npm test                 # regular frontend and backend tests
+npm run build            # production frontend and PWA build
+npm run test:postgres    # requires an isolated TEST_DATABASE_URL
+npm run test:pwa         # browser tests; builds first
+```
+
+PostgreSQL integration tests create temporary databases and require a separate test-only role with `CREATEDB`; never point them at an application database. Browser tests use isolated test data. Operational historical buyer monitoring is disabled.
+
 ---
 
 ## Documentation
@@ -56,3 +69,5 @@ npm run dev
 - [Demonstration & Account Guide](docs/DEMO-GUIDE.md)
 - [Progressive Web App (PWA) Offline Guide](docs/PWA.md)
 - [Login & Authentication Debugging](docs/LOGIN-DEBUGGING.md)
+- [Security review and limitations](docs/SECURITY.md)
+- [Sprint 2 Member 3 contribution and demonstration guide](docs/SPRINT2_MEMBER3.md)
