@@ -54,6 +54,9 @@ elif args[:2]==['account','show']:
 elif args[:3]==['ad','sp','show']:
     assert '--subscription' not in args
     print('principal')
+elif args[:3]==['role','assignment','list']:
+    assert '--scope' in args and '--all' not in args
+    emit([])
 elif args[:4]==['ad','app','federated-credential','list']:
     assert '--subscription' not in args
     emit([])
@@ -210,6 +213,9 @@ class BootstrapTests(unittest.TestCase):
         graph_calls=[x for x in calls if x[0]=='ad']
         self.assertTrue(graph_calls)
         self.assertTrue(all('--subscription' not in x for x in graph_calls))
+        scoped_queries=[x for x in calls if x[:3]==['role','assignment','list']]
+        self.assertEqual(len(scoped_queries),4)
+        self.assertTrue(all('--scope' in x and '--all' not in x for x in scoped_queries))
         result,calls=self.run_stage('oidc',mode='wrong-tenant',confirmation='CREATE rg-harborx-staging\n')
         self.assertNotEqual(result.returncode,0)
         self.assertFalse(any(x[0]=='ad' or 'create' in x or 'put' in x for x in calls))
