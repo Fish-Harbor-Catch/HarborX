@@ -37,6 +37,9 @@ template = {"scale":{"minReplicas":0,"maxReplicas":1}, "containers":[{"name":"ap
     "resources":{"cpu":0.25,"memory":"0.5Gi"}, "probes":[
     {"type":"Readiness","httpGet":{"path":"/api/health/ready","port":5000}},
     {"type":"Liveness","httpGet":{"path":"/api/health/live","port":5000}}]}]}
+if scenario == "newer-scale-fields":
+    template["scale"].update({"cooldownPeriod":300, "pollingInterval":30,
+        "rules":[{"name":"http", "http":{"metadata":{"concurrentRequests":"10"}}}]})
 if name == "git": print(sha)
 elif name == "gh":
     if "git/ref/heads" in args[1]:
@@ -97,6 +100,9 @@ elif name == "az":
             "fqdn":"candidate.example" if candidate else "previous.example"}})
     elif args[:1] == ["rest"]:
         patch = json.loads(pathlib.Path(args[args.index("--body")+1][1:]).read_text())
+        assert set(patch["properties"]["template"]["scale"]) <= {"minReplicas", "maxReplicas", "rules"}
+        template["scale"].pop("cooldownPeriod", None)
+        template["scale"].pop("pollingInterval", None)
         template["containers"][0]["image"] = "ghcr.io/fish-harbor-catch/harborx@" + digest
         template["revisionSuffix"] = "saaaaaaaaaaaa-r99-1"
         assert patch == {"location":os.environ.get("MOCK_LOCATION","eastasia"), "properties":{"template":template}}
@@ -131,6 +137,8 @@ class DeploymentTests(unittest.TestCase):
                    "PUBLIC_IMAGE_REVIEW_REFERENCE":"review-record-123", "CONTAINER_APP":"app", "MIGRATION_JOB":"migrations",
                    "AZURE_LOCATION":location, "MOCK_LOCATION":mock_location}
             result = subprocess.run(["bash", str(SCRIPT)], env=env, capture_output=True, text=True, timeout=45)
+            payload = root / "candidate-patch.json"
+            result.patch = json.loads(payload.read_text()) if payload.exists() else None
             calls = [json.loads(line) for line in (root / "calls").read_text().splitlines()] if (root / "calls").exists() else []
             return result, calls
 
@@ -167,6 +175,18 @@ class DeploymentTests(unittest.TestCase):
         self.assertLess(start, copy)
         self.assertLess(copy, ready)
         self.assertLess(ready, promote)
+        self.assertEqual(self.traffic(calls), ["app--saaaaaaaaaaaa-r99-1=100"])
+
+    def test_newer_scale_readback_is_projected_to_pinned_write_schema(self):
+        result, calls = self.run_release("newer-scale-fields")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        template = result.patch["properties"]["template"]
+        self.assertEqual(template["scale"], {"minReplicas":0, "maxReplicas":1,
+            "rules":[{"name":"http", "http":{"metadata":{"concurrentRequests":"10"}}}]})
+        self.assertEqual(template["containers"][0]["resources"], {"cpu":0.25, "memory":"0.5Gi"})
+        self.assertEqual(template["containers"][0]["env"][-1], {"name":"DATABASE_URL", "secretRef":"database"})
+        self.assertEqual([p["type"] for p in template["containers"][0]["probes"]], ["Readiness", "Liveness"])
+        self.assertEqual(set(result.patch["properties"]), {"template"})
         self.assertEqual(self.traffic(calls), ["app--saaaaaaaaaaaa-r99-1=100"])
 
     def test_stale_untrusted_or_failed_ci_never_touches_azure(self):
