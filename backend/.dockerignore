@@ -1,0 +1,27 @@
+node_modules
+data
+.env
+tests
+*.log
+
+# Environment files, credentials and private key material at any depth.
+**/.env
+**/.env.*
+**/*.env
+**/*.env.*
+**/.aws
+**/.azure
+**/.ssh
+**/.npmrc
+**/.netrc
+**/.pgpass
+**/secrets
+**/secrets.*
+**/*.key
+**/*.pem
+**/*.pfx
+**/*.p12
+**/*.tfstate
+**/*.tfstate.*
+**/*.tfvars
+**/*.tfvars.json
