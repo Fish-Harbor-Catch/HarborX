@@ -59,6 +59,7 @@ elif args[:4]==['ad','app','federated-credential','list']:
     emit([])
 elif args[:4]==['ad','app','federated-credential','create']:
     assert '--subscription' not in args
+    (root/'federation-desired.json').write_text(pathlib.Path(args[args.index('--parameters')+1][1:]).read_text())
     emit({})
 elif args[:2]==['resource','list']:
     if mode=='inventory-error':sys.exit(7)
@@ -184,9 +185,10 @@ class BootstrapTests(unittest.TestCase):
             for key,value in f.items():(root/(key+'.json')).write_text(json.dumps(value))
             (root/'published.json').write_text(json.dumps({'image':IMAGE,'sha':'a'*40}))
             secret=root/'secret.json';secret.write_text(json.dumps({'databaseUrl':'postgresql://staging:fake-password@pg.postgres.database.azure.com/harborx','migrationDatabaseUrl':'postgresql://staging:fake-password@pg.postgres.database.azure.com/harborx','jwtSecret':'a'*40}));secret.chmod(0o600)
-            env={**os.environ,'PATH':directory+os.pathsep+os.environ['PATH'],'AZURE_SUBSCRIPTION_ID':'sub','AZURE_CLIENT_ID':'client','AZURE_RESOURCE_GROUP':'rg-harborx-staging','AZURE_LOCATION':'eastasia','PG_SERVER':'pg','PG_DATABASE':'harborx','MODE':mode,'STATE':directory,'PREFLIGHT_APPROVED':'sub/rg-harborx-staging/eastasia' if approved else '', 'PG_FREE_ALLOWANCE_CONFIRMED':'true','BOOTSTRAP_STATE_DIR':directory,'RUNTIME_SECRETS_FILE':str(secret),'RELEASE_SHA':'a'*40,'CI_RUN_ID':'42','PUBLISH_RUN_ID':'98','GITHUB_REPOSITORY':'Fish-Harbor-Catch/HarborX'}
+            env={**os.environ,'PATH':directory+os.pathsep+os.environ['PATH'],'AZURE_SUBSCRIPTION_ID':'sub','AZURE_CLIENT_ID':'client','AZURE_FEDERATED_SUBJECT':('repo:Fish-Harbor-Catch@123/HarborX@456:environment:staging' if mode=='immutable-oidc' else 'repo:other/repo:environment:staging' if mode=='foreign-oidc' else '' if mode=='missing-oidc' else 'repo:Fish-Harbor-Catch/HarborX:environment:staging'),'AZURE_RESOURCE_GROUP':'rg-harborx-staging','AZURE_LOCATION':'eastasia','PG_SERVER':'pg','PG_DATABASE':'harborx','MODE':mode,'STATE':directory,'PREFLIGHT_APPROVED':'sub/rg-harborx-staging/eastasia' if approved else '', 'PG_FREE_ALLOWANCE_CONFIRMED':'true','BOOTSTRAP_STATE_DIR':directory,'RUNTIME_SECRETS_FILE':str(secret),'RELEASE_SHA':'a'*40,'CI_RUN_ID':'42','PUBLISH_RUN_ID':'98','GITHUB_REPOSITORY':'Fish-Harbor-Catch/HarborX'}
             result=subprocess.run(['bash',str(SCRIPT),stage],input=confirmation,capture_output=True,text=True,env=env,timeout=15)
             calls=[json.loads(x) for x in (root/'calls').read_text().splitlines()] if (root/'calls').exists() else []
+            result.federation=json.loads((root/'federation-desired.json').read_text()) if (root/'federation-desired.json').exists() else None
             result.payload=json.loads((root/'body.json').read_text()) if (root/'body.json').exists() else None
             return result,calls
 
@@ -211,6 +213,15 @@ class BootstrapTests(unittest.TestCase):
         result,calls=self.run_stage('oidc',mode='wrong-tenant',confirmation='CREATE rg-harborx-staging\n')
         self.assertNotEqual(result.returncode,0)
         self.assertFalse(any(x[0]=='ad' or 'create' in x or 'put' in x for x in calls))
+
+    def test_oidc_uses_reviewed_immutable_subject_and_rejects_missing_or_foreign_subject(self):
+        result,calls=self.run_stage('oidc',mode='immutable-oidc',confirmation='CREATE rg-harborx-staging\n')
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertEqual(result.federation['subject'],'repo:Fish-Harbor-Catch@123/HarborX@456:environment:staging')
+        for mode in ('missing-oidc','foreign-oidc'):
+            result,calls=self.run_stage('oidc',mode=mode,confirmation='CREATE rg-harborx-staging\n')
+            self.assertNotEqual(result.returncode,0)
+            self.assertFalse(any(call[0]=='ad' or 'create' in call for call in calls))
 
     def test_no_approval_no_cloud_calls(self):
         result,calls=self.run_stage('environment',approved=False)
