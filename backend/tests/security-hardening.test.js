@@ -66,6 +66,18 @@ test('HSTS is restricted to production with secure cookies',async()=>{
     process.env.NODE_ENV='production';process.env.COOKIE_SECURE='true';const secure=createApp(db,{testing:true,secret:'secure-headers-isolated-secret'});assert.match((await request(secure).get('/api/health')).headers['strict-transport-security'],/max-age=/);
   }finally{if(previous===undefined)delete process.env.NODE_ENV;else process.env.NODE_ENV=previous;if(previousCookie===undefined)delete process.env.COOKIE_SECURE;else process.env.COOKIE_SECURE=previousCookie;}
 });
+test('trusted proxy HTTPS preserves origin validation and secure session cookies',async()=>{
+  const names=['NODE_ENV','COOKIE_SECURE','TRUST_PROXY_CIDRS','CLIENT_ORIGIN'], saved=Object.fromEntries(names.map(name=>[name,process.env[name]]));
+  try{
+    process.env.NODE_ENV='production';process.env.COOKIE_SECURE='true';process.env.TRUST_PROXY_CIDRS='127.0.0.1/32,::1/128';process.env.CLIENT_ORIGIN='https://configured.example';
+    const proxied=createApp(db,{testing:true,secret:'proxy-test-isolated-secret'});
+    const login=await request(proxied).post('/api/auth/login').set('Host','harbor.example').set('X-Forwarded-Proto','https').set('Origin','https://harbor.example').send({email:'admin@harborx.demo',password:DEMO_PASSWORD});
+    assert.equal(login.status,200);assert.match(login.headers['set-cookie'][0],/;\s*Secure/i);assert.match(login.headers['set-cookie'][0],/;\s*HttpOnly/i);assert.match(login.headers['strict-transport-security'],/max-age=/);
+    const invalid=await request(proxied).post('/api/auth/logout').set('Host','harbor.example').set('X-Forwarded-Proto','https').set('Origin','http://harbor.example');assert.equal(invalid.status,403);
+    const external=createApp(db,{testing:true,secret:'proxy-test-isolated-secret'});
+    assert.equal((await request(external).post('/api/auth/logout').set('Host','harbor.example').set('X-Forwarded-Proto','https').set('Origin','https://attacker.invalid')).status,403);
+  }finally{for(const name of names){if(saved[name]===undefined)delete process.env[name];else process.env[name]=saved[name];}}
+});
 test('oversized authentication identifiers are rejected safely',async()=>{
   const result=await request(app).post('/api/auth/login').send({email:`${'a'.repeat(240)}@example.invalid`,password:'wrong'});assert.equal(result.status,400);assert.doesNotMatch(JSON.stringify(result.body),/stack|password_hash|secret/i);
 });

@@ -1,0 +1,67 @@
+{
+  "location": "$LOCATION",
+  "tags": {
+    "project": "HarborX",
+    "purpose": "staging-bootstrap",
+    "bootstrapPhase": "runtime"
+  },
+  "properties": {
+    "environmentId": "$ENVIRONMENT_ID",
+    "workloadProfileName": "Consumption",
+    "configuration": {
+      "triggerType": "Manual",
+      "replicaTimeout": 600,
+      "replicaRetryLimit": 0,
+      "manualTriggerConfig": {
+        "parallelism": 1,
+        "replicaCompletionCount": 1
+      }
+    },
+    "template": {
+      "containers": [
+        {
+          "name": "harborx",
+          "image": "$IMAGE",
+          "resources": {
+            "cpu": 0.25,
+            "memory": "0.5Gi"
+          },
+          "env": [
+            {
+              "name": "NODE_ENV",
+              "value": "production"
+            },
+            {
+              "name": "PORT",
+              "value": "5000"
+            },
+            {
+              "name": "DEMO_SEED",
+              "value": "false"
+            },
+            {
+              "name": "DATABASE_SSL_MODE",
+              "value": "verify-full"
+            },
+            {
+              "name": "HARBORX_DATABASE",
+              "value": "$DATABASE"
+            },
+            {
+              "name": "HARBORX_PG_HOST",
+              "value": "$PG_HOST"
+            },
+            {
+              "name": "DATABASE_URL",
+              "secretRef": "database-url"
+            }
+          ],
+          "command": [
+            "node",
+            "backend/scripts/migrate.js"
+          ]
+        }
+      ]
+    }
+  }
+}

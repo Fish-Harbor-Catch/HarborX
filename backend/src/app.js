@@ -1,4 +1,5 @@
 import express from "express";
+import { configureProxyTrust } from "./deployment-config.js";
 import cors from "cors";
 import helmet from "helmet";
 import { rateLimit } from "express-rate-limit";
@@ -68,6 +69,7 @@ export function createApp(
   } = {},
 ) {
   const app = express();
+  configureProxyTrust(app);
   const production = process.env.NODE_ENV === "production";
   const previewEnabled = !production && (testing || ["development", "test"].includes(process.env.NODE_ENV)) && monitoringPreview === "true";
   const secureCookie = production && process.env.COOKIE_SECURE !== "false";
@@ -137,10 +139,42 @@ export function createApp(
     }
     next();
   });
+  // Register probes before the API limiter; GET also supports HEAD in Express.
+  app.get("/api/health/live", (req, res) => res.json({ status: "ok" }));
+  let pendingReadiness;
+  app.get("/api/health/ready", async (req, res) => {
+    let timer;
+    try {
+      // Share a stalled check so repeated probes cannot exhaust the pool.
+      pendingReadiness ??= Promise.resolve()
+        .then(() => db.query("SELECT 1"))
+        .finally(() => {
+          pendingReadiness = undefined;
+        });
+      await Promise.race([
+        pendingReadiness,
+        new Promise((_, reject) => {
+          timer = setTimeout(
+            () => reject(new Error("Readiness timeout")),
+            2000,
+          );
+        }),
+      ]);
+      res.json({ status: "ok" });
+    } catch {
+      res.status(503).json({ status: "unavailable" });
+    } finally {
+      clearTimeout(timer);
+    }
+  });
   if (!testing)
     app.use(
       "/api",
       rateLimit({
+        // The legacy health response remains available and unthrottled.
+        skip: (req) =>
+          ["GET", "HEAD"].includes(req.method) &&
+          /^\/health\/?$/i.test(req.path),
         windowMs: 60000,
         limit: 300,
         standardHeaders: "draft-8",
