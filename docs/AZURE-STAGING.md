@@ -1,4 +1,6 @@
-# Azure staging prerequisites
+# Azure staging deployment and operator runbook
+
+Initial deployment and automatic CD are complete. See the [live release and rollback evidence](AZURE-STAGING-EVALUATION.md), [architecture/maintenance/cost record](AZURE-STAGING-OPERATIONS.md), and [four-person evaluation guide](SPRINT2-DEMO-VIVA.md). The bootstrap commands below are retained for authorized setup/recovery, not routine demonstrations or restarts.
 
 Target branch: `sprint-2-dev`. Resource group: `rg-harborx-staging`.
 Region: East Asia (`eastasia`, configurable with `AZURE_LOCATION`). The workflow uses existing resources;
@@ -29,7 +31,7 @@ store before increasing replicas. Existing JWT cookie authentication is unchange
 | `COOKIE_SECURE` | `true` |
 | `DEMO_SEED` | `false` |
 | `COMMISSION_RATE` | Existing business setting, normally `5` |
-| `PAYMENT_DUE_HOURS` | Existing business setting, normally `48` |
+| `PAYMENT_DUE_HOURS` | Legacy manifest placeholder; not read by the current application. The initial payment deadline is two hours in `backend/src/app.js` and migration 009; changing this variable does not change that rule. |
 
 Do not supply `ADMIN_PASSWORD` during normal runtime. Bootstrap an administrator
 separately using the existing command and remove temporary credentials afterward.
@@ -88,8 +90,9 @@ ownership/DDL access only to staging application objects, CREATE on its public
 schema, and TEMP on its database. No CREATEDB is needed by the application.
 
 Startup still runs existing transactional migrations before opening the HTTP
-listener; repeated execution checks history and makes no schema changes. No
-migrations have been applied to any existing database as part of these changes.
+listener; repeated execution checks history and makes no schema changes when all
+checksums match. Staging migrations have succeeded; the exact job execution and
+compatibility verification are recorded in the [evaluation evidence](AZURE-STAGING-EVALUATION.md).
 The staging workflow runs the migration command in a Container Apps Job in
 the same Consumption environment before switching traffic; migrations must remain compatible with the old
 revision. Application rollback does not undo a migration. See [database guide](DATABASE.md).
@@ -125,10 +128,10 @@ without making database-independent liveness fail. [Azure probe documentation](h
 
 ## Implemented low-cost staging bootstrap
 
-Use `scripts/bootstrap-azure-staging.sh` on `feature/azure-cd`; it is never called
-by normal CD. All commands below are for an authorized operator after review.
-No Azure resources or images were created by implementing these files. Existing
-application code, CI and Docker Compose are unchanged. Terraform remains Sprint 3.
+Use the reviewed release of `scripts/bootstrap-azure-staging.sh`; it is never called
+by normal CD. Initial resources, database setup and deployment already exist. Do
+not rerun setup merely to restart the application; use the [maintenance procedure](AZURE-STAGING-OPERATIONS.md#safe-maintenance-stop-start-and-restart). All commands below require authorized operator review.
+Terraform remains Sprint 3.
 EduCloud must remain deallocated; EduCloud-RG and NetworkWatcherRG are never targeted.
 
 The deployment has one default-network **WorkloadProfiles** environment with only the
@@ -143,9 +146,11 @@ They contain placeholders and secret references, never live credentials.
 The target is $0–5/month, not a cap: PostgreSQL B1ms/32 GiB/32 GiB backups must have
 an unused free allowance lasting the entire six months. Confirm this in the
 subscription Free services/Education balance first. Without it, PostgreSQL alone
-is approximately $25.68/month at the preflight's East Asia retail rates; stop.
-GHCR is currently free. At the selected allocation, 30 aggregate replica-hours is
-$0.81/month ($4.86/six months) before unused Container Apps grants. App/job execution,
+was approximately $25.68/month at the historical preflight's East Asia retail rates;
+that is not a current quote or an approved paid fallback. Stop if allowances are unavailable.
+The historical 30 aggregate replica-hour estimate was $0.81/month ($4.86/six months)
+before unused Container Apps grants; actual usage and current meters govern billing.
+See the [read-only cost checkpoint](AZURE-STAGING-OPERATIONS.md#cost-and-remaining-credit-checkpoint). App/job execution,
 rollback revisions, requests, transfer and excess backups share the budget.
 Continuous traffic can exceed it. Keep the existing HarborX RG-scoped $10 budget;
 alerts do not stop spending. Do not change shared subscription spending settings.
