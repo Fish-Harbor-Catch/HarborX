@@ -13,7 +13,7 @@ Focused HTTP tests cover real built content, content types, private/API noindex,
 ## Search Console owner actions
 
 1. Add the **URL-prefix property** `https://harborx.duckdns.org/` at <https://search.google.com/search-console>.
-2. Choose **HTML file upload**. Obtain Google's exact filename/content and add that public `google….html` artifact to `frontend/public/` in a reviewed commit before the release. No fake verification file is included. Do not supply Google passwords, cookies or access tokens.
+2. Choose **HTML file upload**. The supplied public file `frontend/public/google133a224d692e99ce.html` is included unchanged, with exact content `google-site-verification: google133a224d692e99ce.html`. Confirm this is the file issued for your property; retain it in subsequent releases. Do not supply Google passwords, cookies or access tokens.
 3. Release through normal CI, exact-SHA sensitive-content/publication approval and protected staging approval. Retain the file in future images; writing only to an ephemeral running container is insufficient. Confirm its URL returns the exact file with HTTP 200, then click Verify.
 4. Submit `https://harborx.duckdns.org/sitemap.xml`. Use URL Inspection/Test live URL on `/`, inspect rendered content and canonical, then request indexing. No Analytics, Tag Manager or paid SEO service is required.
 5. Do not overwrite DuckDNS TXT: it is shared across nested names and Azure uses `asuid.harborx.duckdns.org`. HTML verification avoids DNS changes.

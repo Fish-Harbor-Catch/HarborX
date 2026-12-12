@@ -126,3 +126,30 @@ test("PWA index URL retains the exact built guest shell while remaining noindex"
     .expect("X-Robots-Tag", "noindex");
   assert.equal(r.text, readFileSync(new URL("index.html", dist), "utf8"));
 });
+
+test("supplied Search Console file is copied byte-for-byte and publicly served on both hosts", async () => {
+  const filename = "google133a224d692e99ce.html";
+  const expected = Buffer.from(
+    "google-site-verification: google133a224d692e99ce.html",
+  );
+  const source = readFileSync(
+    new URL(`../../frontend/public/${filename}`, import.meta.url),
+  );
+  const built = readFileSync(new URL(filename, dist));
+  assert.deepEqual(source, expected);
+  assert.deepEqual(built, expected);
+  for (const host of [
+    "harborx.duckdns.org",
+    "ca-harborx-staging.blacktree-ef40f473.eastasia.azurecontainerapps.io",
+  ]) {
+    const response = await request(app)
+      .get(`/${filename}`)
+      .set("Host", host)
+      .expect(200)
+      .expect("Content-Type", /text\/html/);
+    assert.equal(response.text, expected.toString());
+    assert.equal(response.headers.location, undefined);
+    assert.equal(response.headers["set-cookie"], undefined);
+    await request(app).head(`/${filename}`).set("Host", host).expect(200);
+  }
+});
