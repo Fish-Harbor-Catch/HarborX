@@ -1,5 +1,7 @@
 # HarborX — Evaluation walkthrough
 
+> These seeded accounts and setup commands are for an isolated local demo. Azure staging has `DEMO_SEED=false`; use privately prepared authorized staging accounts. For evaluation on the deployed service, follow the [four-person Sprint 2 guide](SPRINT2-DEMO-VIVA.md).
+
 Start the project with `npm install` and `npm run dev`, then open http://localhost:5173. Use the root README for account details.
 
 ## Demonstrate the complete flow

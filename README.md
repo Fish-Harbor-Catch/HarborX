@@ -62,9 +62,20 @@ PostgreSQL integration tests create temporary databases and require a separate t
 
 ## Documentation
 
-- [Azure Staging Configuration](docs/AZURE-STAGING.md)
+
+Live university staging: <https://harborx.duckdns.org/>.
+
+Original Azure URL: <https://ca-harborx-staging.blacktree-ef40f473.eastasia.azurecontainerapps.io>.
+
+Cold starts are expected; local demo credentials are not staging accounts.
+
+- [Azure Staging Runbook](docs/AZURE-STAGING.md)
 - [Custom Domain and Certificate Renewal](docs/AZURE-CUSTOM-DOMAIN.md)
 - [Phase 1 SEO and Google Indexing](docs/SEO-GOOGLE-INDEXING.md)
+- [Live Release, CI/CD and Rollback Evidence](docs/AZURE-STAGING-EVALUATION.md)
+- [Staging Architecture, Security, Costs and Maintenance](docs/AZURE-STAGING-OPERATIONS.md)
+- [Sprint 2 Four-Person Demo and Viva](docs/SPRINT2-DEMO-VIVA.md)
+
 - [Database Migrations, PostgreSQL Tests & CI](docs/DATABASE.md)
 - [Docker & Containerization Guide](docs/DOCKER.md)
 - [Backend API Specification](docs/API.md)
