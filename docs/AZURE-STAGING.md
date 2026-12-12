@@ -1,5 +1,9 @@
 # Azure staging prerequisites
 
+See [custom domain/renewal operations](AZURE-CUSTOM-DOMAIN.md) and
+[SEO/Google verification](SEO-GOOGLE-INDEXING.md). Preserve both runtime origins;
+do not rerun initial baseline/bootstrap stages for normal SEO releases.
+
 Target branch: `sprint-2-dev`. Resource group: `rg-harborx-staging`.
 Region: East Asia (`eastasia`, configurable with `AZURE_LOCATION`). The workflow uses existing resources;
 it does not provision them. Terraform remains Sprint 3 work. Keep the other project's resources,

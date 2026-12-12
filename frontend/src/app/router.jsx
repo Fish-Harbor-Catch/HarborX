@@ -4,6 +4,7 @@ import Navigate from "./NavigationRedirect.jsx";
 import { LoginRoute, RegisterRoute } from "../features/auth/AuthPages.jsx";
 import ProtectedRoute from "./ProtectedRoute.jsx";
 import PageTransition from "../components/transitions/PageTransition.jsx";
+import SeoMetadata from "./SeoMetadata.jsx";
 import NotFoundPage from "./NotFoundPage.jsx";
 import {
   WORKSPACE_ROUTES,
@@ -40,6 +41,7 @@ export default function ApplicationRoutes({
 }) {
   return (
     <PageTransition enabled={!user && !preferOffline} nativeTransitions={nativeTransitions}>
+      <SeoMetadata />
       <Routes>
         <Route
           path="/"

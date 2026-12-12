@@ -41,7 +41,7 @@ export const pwaOptions = {
     // Include the supplied full-resolution login photograph in the offline shell.
     maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
     navigateFallback: "index.html",
-    navigateFallbackDenylist: [/^\/api(?:\/|$)/],
+    navigateFallbackDenylist: [/^\/api(?:\/|$)/, /^\/google[^/]+\.html$/],
     cleanupOutdatedCaches: true,
     skipWaiting: false,
     clientsClaim: false,

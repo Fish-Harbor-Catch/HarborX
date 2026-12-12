@@ -63,6 +63,8 @@ PostgreSQL integration tests create temporary databases and require a separate t
 ## Documentation
 
 - [Azure Staging Configuration](docs/AZURE-STAGING.md)
+- [Custom Domain and Certificate Renewal](docs/AZURE-CUSTOM-DOMAIN.md)
+- [Phase 1 SEO and Google Indexing](docs/SEO-GOOGLE-INDEXING.md)
 - [Database Migrations, PostgreSQL Tests & CI](docs/DATABASE.md)
 - [Docker & Containerization Guide](docs/DOCKER.md)
 - [Backend API Specification](docs/API.md)

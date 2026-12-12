@@ -5,9 +5,13 @@ export default function HeroSlideshow({ children }) {
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
   const [reduced, setReduced] = useState(
-    () => matchMedia("(prefers-reduced-motion: reduce)").matches,
+    () =>
+      typeof matchMedia === "function" &&
+      matchMedia("(prefers-reduced-motion: reduce)").matches,
   );
-  const [hidden, setHidden] = useState(() => document.hidden);
+  const [hidden, setHidden] = useState(
+    () => typeof document !== "undefined" && document.hidden,
+  );
   useEffect(() => {
     const media = matchMedia("(prefers-reduced-motion: reduce)");
     const preference = () => setReduced(media.matches);

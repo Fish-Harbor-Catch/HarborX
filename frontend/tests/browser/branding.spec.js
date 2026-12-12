@@ -131,11 +131,14 @@ test("favicon and install icons derive from the official source and retain exist
     new URL("../../src/harborx-icon.svg", import.meta.url),
     "utf8",
   );
-  const href = await page.locator('link[rel="icon"]').getAttribute("href");
+  const href = await page.locator('link[rel="icon"][type="image/svg+xml"]').getAttribute("href");
   expect(href).toBe("/favicon.svg");
   const favicon = await page.request.get(href);
   expect(favicon.ok()).toBe(true);
   expect(await favicon.text()).toBe(iconSource);
+  const pngHref = await page.locator('link[rel="icon"][type="image/png"]').getAttribute('href');
+  const png = await sharp(await (await page.request.get(pngHref)).body()).metadata();
+  expect([png.width, png.height]).toEqual([96, 96]);
   const manifest = await (
     await page.request.get("/manifest.webmanifest")
   ).json();
