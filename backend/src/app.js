@@ -5,7 +5,8 @@ import helmet from "helmet";
 import { rateLimit } from "express-rate-limit";
 import jwt from "jsonwebtoken";
 import { randomUUID, randomBytes } from "node:crypto";
-import { existsSync } from "node:fs";
+import { pageSeo, routeHtml } from "./seo-policy.js";
+import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { z, ZodError } from "zod";
 import { hashPassword, checkPassword, publicUser } from "./security.js";
@@ -87,6 +88,12 @@ export function createApp(
     commissionRate > 100
   )
     throw new Error("Invalid commission or payment due configuration.");
+  // Indexing controls are independent of authentication/authorization.
+  app.use((req, res, next) => {
+    if (req.path === '/api' || req.path.startsWith('/api/') || /^\/(?:admin|seller|buyer)(?:\/|$)/.test(req.path) || ['/login','/register','/offline','/public-home/image-credits.html'].includes(req.path.replace(/\/$/, '')))
+      res.set('X-Robots-Tag', 'noindex');
+    next();
+  });
   app.disable("x-powered-by");
   app.use(
     helmet({
@@ -1276,7 +1283,26 @@ export function createApp(
     }),
   );
   const dist = fileURLToPath(new URL("../../frontend/dist", import.meta.url));
-  if (existsSync(dist)) {
+  if (existsSync(`${dist}/index.html`)) {
+    const shell = readFileSync(`${dist}/index.html`, 'utf8');
+    // Handle HTML before static index resolution. Verification files must exist;
+    // unknown filenames must never be "verified" by a 200 SPA fallback.
+    app.get('/{*path}', (req, res, next) => {
+      if (req.path === '/api' || req.path.startsWith('/api/')) return next();
+      if (/^\/google[^/]+\.html$/.test(req.path)) {
+        const filename = req.path.slice(1);
+        if (!/^google[a-zA-Z0-9_-]+\.html$/.test(filename) || !existsSync(`${dist}/${filename}`))
+          return res.status(404).set('X-Robots-Tag','noindex').type('text').send('Verification file not found');
+        return res.sendFile(`${dist}/${filename}`);
+      }
+      if (req.path === '/index.html')
+        return res.set('X-Robots-Tag','noindex').type('html').send(shell);
+      if (req.path === '/' || !pageSeo(req.path).notFound) {
+        res.set('Cache-Control','no-cache');
+        return res.type('html').send(routeHtml(shell,req.path));
+      }
+      return next();
+    });
     app.use(
       express.static(dist, {
         setHeaders(res, path) {
@@ -1287,11 +1313,10 @@ export function createApp(
         },
       }),
     );
-    app.get("/{*path}", (req, res, next) =>
-      req.path.startsWith("/api/")
-        ? next()
-        : res.sendFile(`${dist}/index.html`),
-    );
+    app.get("/{*path}", (req, res, next) => {
+      if (req.path === '/api' || req.path.startsWith('/api/')) return next();
+      return res.status(404).set('X-Robots-Tag','noindex').type('html').send(routeHtml(shell,req.path));
+    });
   }
   app.use((req, res) => res.status(404).json({ error: "Endpoint not found." }));
   app.use((err, req, res, next) => {
