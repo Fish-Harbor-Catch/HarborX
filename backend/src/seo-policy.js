@@ -23,6 +23,8 @@ export function pageSeo(path) {
     admin: [
       "dashboard",
       "auctions",
+      "catches",
+      "boats",
       "users",
       "payments",
       "reports",
@@ -31,8 +33,11 @@ export function pageSeo(path) {
     ],
     seller: [
       "dashboard",
+      "boats",
       "catches",
       "auctions",
+      "my-auctions",
+      "sales",
       "payments",
       "activity",
       "settings",
@@ -40,8 +45,10 @@ export function pageSeo(path) {
     buyer: [
       "dashboard",
       "auctions",
+      "live",
       "bids",
       "won",
+      "purchases",
       "payments",
       "activity",
       "settings",

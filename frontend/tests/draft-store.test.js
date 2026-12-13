@@ -29,6 +29,22 @@ async function rawDrafts() {
   return new Promise(resolve => { result.onsuccess = () => { database.close(); resolve(result.result); }; });
 }
 
+test("automatic sync uploads pending drafts and leaves failed drafts for manual retry", async () => {
+  const { seller, vault } = await fixture();
+  const pending = draft();
+  const failed = draft();
+  await vault.save(pending);
+  await vault.save({ ...failed, state: "failed", failure: "Response lost" });
+  const uploaded = [];
+  const count = await vault.sync(async (payload) => {
+    uploaded.push(payload.client_id);
+    return { lot: { id: payload.client_id } };
+  }, async () => seller, undefined, { pendingOnly: true });
+  assert.equal(count, 1);
+  assert.deepEqual(uploaded, [pending.client_id]);
+  assert.equal((await vault.list()).find((item) => item.client_id === failed.client_id).state, "failed");
+});
+
 test("encrypted IndexedDB drafts survive a new vault instance and reject wrong passphrases", async () => {
   const { seller, vault } = await fixture();
   const data = draft();

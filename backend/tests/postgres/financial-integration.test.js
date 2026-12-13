@@ -35,7 +35,7 @@ before(async () => {
   await control.query(`CREATE DATABASE "${dbName}" TEMPLATE template0`);
   const target = new URL(controlUrl); target.pathname = `/${dbName}`;
   db = await createDatabase({ url: target.href }); assert.equal(db.kind, 'postgresql');
-  assert.equal(Number((await db.query('SELECT count(*) AS n FROM schema_migrations')).rows[0].n), 10);
+  assert.equal(Number((await db.query('SELECT count(*) AS n FROM schema_migrations')).rows[0].n), 11);
   await seedDemo(db); app = createApp(db, { testing: true, monitoringPreview: 'true', secret: 'postgres-integration-test-only-secret' });
   admin = await login('admin@harborx.demo'); seller = await login('seller@harborx.demo'); buyer = await login('buyer@harborx.demo');
 });

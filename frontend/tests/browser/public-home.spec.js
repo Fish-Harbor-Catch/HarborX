@@ -90,11 +90,17 @@ for (const [role, heading] of [
   });
 }
 
-test("homepage imagery, section links, mobile layout and existing language preference work", async ({
+test("public navigation opens distinct pages, including on mobile", async ({
   page,
 }) => {
   await page.goto("/");
   await home(page);
+  await expect(page.locator(".site-footer")).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Open marketplace" }),
+  ).toHaveAttribute("href", "/login");
+  await page.getByText("How are bids priced?", { exact: true }).click();
+  await expect(page.getByText(/Bids are priced per kilogram/)).toBeVisible();
   for (const img of await page.locator(".hx-public img").all())
     await img.scrollIntoViewIfNeeded();
   await expect
@@ -106,24 +112,53 @@ test("homepage imagery, section links, mobile layout and existing language prefe
         ),
     )
     .toBe(true);
-  for (const [label, id] of [
-    ["Services", "services"],
-    ["About Us", "about"],
-    ["How It Works", "how-it-works"],
-    ["Contact Us", "contact"],
+  for (const [label, path, content] of [
+    ["Services", "/services", ".services-grid"],
+    ["Gallery", "/gallery", ".gallery-grid"],
+    ["About Us", "/about", ".about-copy"],
+    ["How It Works", "/how-it-works", ".workflow"],
+    ["Contact Us", "/contact", ".contact-grid"],
   ]) {
     await headerLink(page, label);
-    await expect(page).toHaveURL(new RegExp(`#${id}$`));
-    await expect(page.locator(`#${id}`)).toBeInViewport();
+    await expect(page).toHaveURL(path);
+    await expect(page.locator("#public-main h1")).toHaveText(label);
+    await expect(page.locator("#public-main h1")).toBeFocused();
+    await expect(page.locator(content)).toBeVisible();
+    await expect(page.locator(".site-footer")).toHaveCount(
+      path === "/about" ? 1 : 0,
+    );
+    await expect(page.locator(".hx-public .hero")).toHaveCount(0);
+    await expect(
+      page.locator('.navigation nav [aria-current="page"]'),
+    ).toHaveText(label);
     if (page.viewportSize().width <= 1100)
       await expect(page.locator(".navigation")).not.toHaveClass(/is-open/);
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
   }
-  expect(
-    await page.evaluate(
-      () => document.documentElement.scrollWidth <= innerWidth,
-    ),
-  ).toBe(true);
+  await page.getByText("How do I get verified to bid?").click();
+  await expect(page.getByText(/A harbor manager must verify/)).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL("/how-it-works");
+  await page.goForward();
+  await expect(page).toHaveURL("/contact");
+  await page.reload();
+  await expect(page.locator("#public-main h1")).toHaveText("Contact Us");
+  await page.goto("/#gallery");
+  await expect(page).toHaveURL("/gallery");
+  await expect(page.locator(".gallery-grid img")).toHaveCount(4);
+  await headerLink(page, "Home");
+  await home(page);
   await page.getByLabel("Website language").selectOption("ta");
+  const viewport = page.viewportSize();
+  await page.setViewportSize({ ...viewport, width: 1101 });
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+    .toBeLessThanOrEqual(1101);
+  await page.setViewportSize(viewport);
   await expect(page.locator("#public-main h1")).toContainText("இலங்கையின்");
   await page.locator(".hx-public header").scrollIntoViewIfNeeded();
   const menu = page.getByRole("button", { name: "Open menu", exact: true });
@@ -138,6 +173,44 @@ test("homepage imagery, section links, mobile layout and existing language prefe
   );
   await expect(page.getByLabel("Email address")).toHaveCount(0); // Existing form uses its existing Tamil labels.
   await expect(page.locator(".auth-form")).toBeVisible();
+});
+
+test("public dark mode follows the device and remembers a manual choice", async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto("/services");
+  const site = page.locator(".hx-public");
+  const toggle = page.getByRole("button", { name: "Dark mode" });
+  const card = page.locator(".service-card").first();
+  const heading = site.locator("main h1");
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  const lightBackground = await card.evaluate(
+    (element) => getComputedStyle(element).backgroundColor,
+  );
+  const lightHeading = await heading.evaluate(
+    (element) => getComputedStyle(element).color,
+  );
+
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(site).toHaveAttribute("data-theme", "dark");
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await expect(card).not.toHaveCSS("background-color", lightBackground);
+  await expect(heading).not.toHaveCSS("color", lightHeading);
+
+  await toggle.focus();
+  await page.keyboard.press("Space");
+  await expect(card).toHaveCSS("background-color", lightBackground);
+  await headerLink(page, "Gallery");
+  await expect(site).toHaveAttribute("data-theme", "light");
+  await page.reload();
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+
+  await toggle.click();
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto("/contact");
+  await expect(site).toHaveAttribute("data-theme", "dark");
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
 });
 
 test("public slideshow retains four-second timing, two-second fade and reduced motion", async ({

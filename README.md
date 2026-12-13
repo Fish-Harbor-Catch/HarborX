@@ -45,18 +45,11 @@ npm run dev
 - **Frontend:** [http://localhost:5173](http://localhost:5173)
 - **Backend API:** [http://localhost:5050](http://localhost:5050)
 
-The frontend is React/Vite; the Node.js/Express backend supports PostgreSQL and a local embedded PGlite development database. Copy `backend/.env.example` to `backend/.env` when configuring a local backend. Set `DATABASE_URL` for PostgreSQL and use a strong `JWT_SECRET`; do not commit real credentials. Versioned migrations run at backend startup and can also be applied with `npm run db:migrate`. See the database guide before connecting an existing database.
+If Windows has reserved port 5173, set `HARBORX_WEB_PORT=5300` in
+`frontend/.env.development.local` and open [http://localhost:5300](http://localhost:5300).
 
-HarborX supports buyer verification, designated auction operations, payments and corrections, configurable commission, deadline extensions, and Admin financial reports and CSV exports. Offline catch drafts are available in the PWA; financial actions require the server.
-
-```bash
-npm test                 # regular frontend and backend tests
-npm run build            # production frontend and PWA build
-npm run test:postgres    # requires an isolated TEST_DATABASE_URL
-npm run test:pwa         # browser tests; builds first
-```
-
-PostgreSQL integration tests create temporary databases and require a separate test-only role with `CREATEDB`; never point them at an application database. Browser tests use isolated test data. Operational historical buyer monitoring is disabled.
+To display a support email on the public Contact Us page, set
+`VITE_HARBORX_CONTACT_EMAIL` in the frontend environment before starting Vite or building.
 
 ---
 

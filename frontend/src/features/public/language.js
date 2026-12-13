@@ -39,7 +39,7 @@ const hero = {
     "Connecting Sri Lanka’s",
     "fishing harbors to",
     "digital markets.",
-    "A stronger connection between our fishing communities and the people they feed. Discover a simpler way to record, auction and trade the day’s catch.",
+    "List your catch, bid on fish by the kilogram, and follow the result from your harbor to the auction.",
     "Go to marketplace",
     "Join our community",
   ],
@@ -61,6 +61,12 @@ const hero = {
   ],
 };
 
+const darkModeLabels = {
+  en: "Dark mode",
+  si: "අඳුරු ප්‍රකාරය",
+  ta: "இருண்ட பயன்முறை",
+};
+
 export function useLanguage() {
   const { lang, setLang } = useAppLanguage();
   const language = nav[lang] ? lang : "en";
@@ -69,5 +75,6 @@ export function useLanguage() {
     setLanguage: setLang,
     nav: nav[language],
     hero: hero[language],
+    darkModeLabel: darkModeLabels[language],
   };
 }

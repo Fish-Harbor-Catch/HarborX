@@ -3,7 +3,6 @@ import { RefreshCw } from "lucide-react";
 import {
   PageHeader,
   PageTitle,
-  PageDescription,
 } from "../components/ui/PageContainer.jsx";
 import { Card, CardHeader } from "../components/ui/Card.jsx";
 import { Button } from "../components/ui/Button.jsx";
@@ -15,23 +14,13 @@ import { useLanguage } from "../i18n.jsx";
  * Full audit record of transactions, bidding rounds, catch updates,
  * and user verification actions across the workspace.
  */
-export function ActivityScreen({ events = [], onRefresh, role = "seller" }) {
+export function ActivityScreen({ events = [], onRefresh }) {
   const { lang, t } = useLanguage();
-
-  const eyebrow =
-    role === "admin"
-      ? t("overview_eyebrow_admin", "HARBOR OPERATIONS")
-      : role === "seller"
-        ? t("overview_eyebrow_seller", "SELLER PORTAL")
-        : t("overview_eyebrow_buyer", "BUYER PORTAL");
 
   return (
     <>
       <PageHeader>
-        <PageTitle
-          eyebrow={eyebrow}
-          description={t("activity_desc", "Audit trail of catch registrations, bids, and manager actions.")}
-        >
+        <PageTitle>
           {t("activity_title", "Activity log")}
         </PageTitle>
       </PageHeader>

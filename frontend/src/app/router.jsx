@@ -6,6 +6,7 @@ import ProtectedRoute from "./ProtectedRoute.jsx";
 import PageTransition from "../components/transitions/PageTransition.jsx";
 import SeoMetadata from "./SeoMetadata.jsx";
 import NotFoundPage from "./NotFoundPage.jsx";
+import { PUBLIC_PATHS } from "../features/public/routes.js";
 import {
   WORKSPACE_ROUTES,
   loginDestination,
@@ -39,28 +40,26 @@ export default function ApplicationRoutes({
   preferOffline = false,
   nativeTransitions = true,
 }) {
+  const publicPage = preferOffline ? (
+    <Navigate reason="offline" to="/offline" replace />
+  ) : (
+    <Suspense
+      fallback={
+        <div className="loading" role="status">
+          Loading HarborX…
+        </div>
+      }
+    >
+      <PublicHomePage user={user} />
+    </Suspense>
+  );
   return (
     <PageTransition enabled={!user && !preferOffline} nativeTransitions={nativeTransitions}>
       <SeoMetadata />
       <Routes>
-        <Route
-          path="/"
-          element={
-            preferOffline ? (
-              <Navigate reason="offline" to="/offline" replace />
-            ) : (
-              <Suspense
-                fallback={
-                  <div className="loading" role="status">
-                    Loading HarborX…
-                  </div>
-                }
-              >
-                <PublicHomePage user={user} />
-              </Suspense>
-            )
-          }
-        />
+        {PUBLIC_PATHS.map((path) => (
+          <Route key={path} path={path} element={publicPage} />
+        ))}
         <Route
           element={
             <GuestRoute user={user} offline={preferOffline}>

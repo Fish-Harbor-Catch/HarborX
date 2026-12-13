@@ -1,9 +1,9 @@
-import React from "react";
-import { Gavel, ArrowUpRight } from "lucide-react";
+import React, { useState } from "react";
+import { ArrowUpRight } from "lucide-react";
+import { Link } from "react-router";
 import {
   PageHeader,
   PageTitle,
-  PageDescription,
 } from "../components/ui/PageContainer.jsx";
 import { Card, CardHeader } from "../components/ui/Card.jsx";
 import { Badge } from "../components/ui/Badge.jsx";
@@ -11,6 +11,8 @@ import { Button } from "../components/ui/Button.jsx";
 import { EmptyState } from "../components/ui/EmptyState.jsx";
 import { money, date } from "../api.js";
 import { useLanguage } from "../i18n.jsx";
+import { Pagination, usePagination } from "../components/ui/Pagination.jsx";
+import { activeRound } from "../workspace-data.js";
 
 /**
  * Screen 4a: Modernized Buyer Bids History Screen.
@@ -18,15 +20,15 @@ import { useLanguage } from "../i18n.jsx";
  * pricing per kilogram, and direct links to lot detail dialogs.
  */
 export function BidsScreen({ bids = [], user, onSelectLot }) {
-  const { lang, t } = useLanguage();
+  const { t } = useLanguage();
+  const [onlyLive, setOnlyLive] = useState(false);
+  const shown = onlyLive ? bids.filter((bid) => activeRound(bid)) : bids;
+  const pagination = usePagination(shown, 12);
 
   return (
     <>
       <PageHeader>
-        <PageTitle
-          eyebrow={t("bids_eyebrow", "BUYER PORTAL")}
-          description={t("bids_desc", "Active and completed bids placed from your account.")}
-        >
+        <PageTitle>
           {t("bids_title", "My bids")}
         </PageTitle>
       </PageHeader>
@@ -37,12 +39,21 @@ export function BidsScreen({ bids = [], user, onSelectLot }) {
             <h2>
               {t("bids_history_heading", "Your bid history")} <span className="count">{bids.length}</span>
             </h2>
-            <p>{t("bids_history_sub", "Accepted bids are binding and cannot be withdrawn.")}</p>
+            {bids.length > 0 && (
+              <p>{t("bids_history_sub", "Accepted bids are binding and cannot be withdrawn.")}</p>
+            )}
           </div>
         </CardHeader>
+        <label className="workspace-filter">
+          {t("bids_filter", "Filter bids")}
+          <select value={onlyLive ? "live" : "all"} onChange={(event) => { setOnlyLive(event.target.value === "live"); pagination.setPage(1); }}>
+            <option value="all">{t("bids_all", "All bids")}</option>
+            <option value="live">{t("overview_stat_active_bids", "Active bids")}</option>
+          </select>
+        </label>
 
-        {bids.length > 0 ? (
-          <div className="table-wrap">
+        {shown.length > 0 ? (
+          <div className="table-wrap" tabIndex={0} role="region" aria-label={t("bids_history_heading", "Your bid history")}>
             <table>
               <thead>
                 <tr>
@@ -58,7 +69,7 @@ export function BidsScreen({ bids = [], user, onSelectLot }) {
                 </tr>
               </thead>
               <tbody>
-                {bids.map((b) => {
+                {pagination.rows.map((b) => {
                   const isClosed = b.status === "closed";
                   const isWinner = isClosed && b.winner_id === user?.id;
                   const isCancelled = b.status === "cancelled";
@@ -116,11 +127,11 @@ export function BidsScreen({ bids = [], user, onSelectLot }) {
           </div>
         ) : (
           <EmptyState
-            icon={Gavel}
-            title={t("bids_empty_title", "No bids placed yet")}
-            text={t("bids_empty_desc", "Explore live auctions to place your first bid.")}
+            title={onlyLive ? t("bids_no_active", "No active bids") : t("bids_empty_title", "No bids placed yet")}
+            action={<Link className="text-btn" to="/buyer/auctions">{t("action_explore_auctions", "View auctions")}</Link>}
           />
         )}
+        <Pagination {...pagination} />
       </Card>
     </>
   );

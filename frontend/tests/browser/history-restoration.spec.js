@@ -2,6 +2,7 @@ import { test, expect } from "@playwright/test";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { startDevServer } from "./dev-server.js";
+import { testOrigin } from "../test-origin.mjs";
 import { DEMO_PASSWORD } from "../../../backend/src/seed.js";
 
 let externalServer, externalURL, developmentURL;
@@ -11,7 +12,7 @@ test.beforeAll(async () => {
     const appOrigin =
       new URL(request.url, "http://localhost").searchParams.get("app") === "dev"
         ? developmentURL
-        : "http://127.0.0.1:4173";
+        : testOrigin;
     response.setHeader("Content-Type", "text/html; charset=utf-8");
     response.end(
       `<!doctype html><title>External website</title><h1>External website</h1><a href="${appOrigin}/login">Open HarborX login</a><a href="${appOrigin}/seller/dashboard">Open seller dashboard</a>`,
@@ -46,7 +47,7 @@ async function watchRenderedAuth(page) {
   });
 }
 
-async function signIn(page, role, origin = "http://127.0.0.1:4173") {
+async function signIn(page, role, origin = testOrigin) {
   await page.getByLabel("Email address").fill(`${role}@harborx.demo`);
   await page.getByLabel("Password", { exact: true }).fill(DEMO_PASSWORD);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();

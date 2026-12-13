@@ -23,6 +23,11 @@ CREATE TABLE IF NOT EXISTS bids (
  request_key UUID NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
  UNIQUE(buyer_id,request_key)
 );
+CREATE TABLE IF NOT EXISTS lot_photos (
+ lot_id UUID PRIMARY KEY REFERENCES lots(id) ON DELETE CASCADE,
+ version UUID NOT NULL, mime_type TEXT NOT NULL CHECK(mime_type IN ('image/jpeg','image/png','image/webp')),
+ content BYTEA NOT NULL CHECK(octet_length(content) BETWEEN 1 AND 5242880)
+);
 CREATE INDEX IF NOT EXISTS bids_lot_idx ON bids(lot_id,created_at);
 CREATE TABLE IF NOT EXISTS payments (
  id UUID PRIMARY KEY, lot_id UUID NOT NULL REFERENCES lots(id), amount NUMERIC(14,2) NOT NULL CHECK(amount>0),

@@ -3,7 +3,6 @@ import { Plus } from "lucide-react";
 import {
   PageHeader,
   PageTitle,
-  PageDescription,
   PageActions,
 } from "../components/ui/PageContainer.jsx";
 import { Button } from "../components/ui/Button.jsx";
@@ -46,10 +45,7 @@ export function CatchesScreen({
   return (
     <>
       <PageHeader>
-        <PageTitle
-          eyebrow={t("catches_eyebrow", "FROM YOUR BOAT TO THE MARKET")}
-          description={t("catches_desc", "Registered catches, inspection statuses, and offline drafts.")}
-        >
+        <PageTitle>
           {t("catches_title", "My catches")}
         </PageTitle>
 

@@ -19,7 +19,9 @@ export function DraftPanel({
       <div className="section-heading">
         <div>
           <h2>{t("draft_panel_title", "Local catch drafts")}</h2>
-          <p>{t("draft_panel_desc", "Encrypted on this device. Upload only when you choose Sync.")}</p>
+          <p>{onSync
+            ? t("draft_panel_desc", "Encrypted on this device. Pending drafts sync on reconnect while this seller workspace is unlocked.")
+            : t("draft_panel_local_desc", "Encrypted on this device. Return to the online seller workspace to upload drafts.")}</p>
         </div>
         {store.unlocked && (
           <button
@@ -111,7 +113,9 @@ export function DraftPanel({
                       ? t("draft_state_synced", "Synced")
                       : draft.state === "pending"
                         ? t("draft_state_pending", "Pending upload")
-                        : t("draft_state_failed", "Upload failed")}
+                        : draft.state === "syncing"
+                          ? t("draft_syncing", "Synchronizing catch drafts…")
+                          : t("draft_state_failed", "Upload failed")}
                   </span>
                 </small>
                 {draft.failure && <small role="status">{draft.failure}</small>}

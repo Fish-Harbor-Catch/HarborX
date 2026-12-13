@@ -49,10 +49,11 @@ async function startIsolated(t, port) {
 
 test(
   "entry point stays alive, serves health and shuts down cleanly",
-  { timeout: 20000 },
+  { timeout: 60000 },
   async (t) => {
     const server = await startIsolated(t, 0);
-    const deadline = Date.now() + 15000;
+    // Initializing a fresh on-disk PGlite database can be slow on Windows.
+    const deadline = Date.now() + 45000;
     let port;
     while (Date.now() < deadline) {
       port = server
@@ -75,7 +76,7 @@ test(
 
 test(
   "occupied port fails with an error and never announces API readiness",
-  { timeout: 20000 },
+  { timeout: 60000 },
   async (t) => {
     const blocker = createServer().listen(0, "0.0.0.0");
     await once(blocker, "listening");

@@ -76,7 +76,10 @@ origin; use the HTTPS deployment below for device installation.
 5. Reconnect. The local workspace stays open so reconnecting cannot discard an
    unfinished form. Choose **Return to sign in** to restore/check the server
    session. Sign in if necessary, open **My catches**, and unlock the vault.
-6. Choose **Sync pending drafts**. This is always manual. The app first checks
+6. Choose **Sync pending drafts**. If the connection drops and returns while
+   the signed-in seller workspace and draft vault stay unlocked, HarborX
+   tries to upload pending drafts automatically. Failed uploads require a
+   manual retry. The app first checks
    `/api/auth/me` and compares the actual seller ID, then uploads one draft at a
    time using its original `client_id`. An expired session or different account
    prevents upload. Successful responses must confirm the same catch ID.
@@ -117,7 +120,8 @@ and use **Save on device**, or retry with its existing ID.
   requested on a best-effort basis and is not guaranteed. There is no cross-device
   backup/export in this release. Prefer prompt synchronization when connected.
 - Auction bids are disabled offline and blocked again in the submit handler.
-  There is no queued bidding, automatic upload retry, or background sync.
+  Reconnect synchronization runs in the open seller workspace. Failed
+  uploads use manual retry, and there is no queued bidding or background sync.
 
 ## HTTPS deployment
 
@@ -172,7 +176,7 @@ npm run test:pwa
 tests. The browser suite serves the actual production shell and real Express
 API on isolated localhost:4173 with in-memory PGlite and public demo fixtures.
 It never opens the live embedded database or uses real account credentials.
-Do not run another service on test port 4173.
+If port 4173 is unavailable, set `HARBORX_TEST_PORT` to a free local port.
 
 Coverage includes manifest/icons, worker registration, public-only Cache Storage,
 offline reopening after closing a page, local unlock, legacy migration, draft
