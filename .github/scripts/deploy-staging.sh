@@ -138,6 +138,9 @@ jq --arg image "$image" --arg suffix "$suffix" --arg appName "$CONTAINER_APP" --
     then .secretRef = ($ref | ltrimstr($appName + "-"))
     else error("Unknown revision secret reference") end
   else . end) |
+  # CLI readback can include newer scale fields rejected by API 2024-03-01.
+  .properties.template.scale |= with_entries(
+    select(.key == "minReplicas" or .key == "maxReplicas" or .key == "rules")) |
   .properties.template.containers[0].image = $image |
   .properties.template.revisionSuffix = $suffix' "$RUNNER_TEMP/previous.json" > "$RUNNER_TEMP/candidate-patch.json"
 az rest --method patch --uri "https://management.azure.com$app_id?api-version=2024-03-01" \

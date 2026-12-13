@@ -35,6 +35,14 @@ Dockerfiles already copy `backend/src`, including SQL migration files.
 
 ## Migration rules and baseline safety
 
+The server performs one expired-session cleanup batch at startup and hourly thereafter.
+Each batch deletes at most 500 `auth_sessions` rows whose expiry is at or before
+database time; unexpired sessions are not deleted. Runs cannot overlap within one
+server process, and shutdown waits for an active batch before closing the database.
+Multiple processes may safely attempt the same deletion. The existing schema has no
+expiry index, so cleanup query cost and session-retention requirements should be
+reviewed for the deployment before considering a forward migration.
+
 `backend/src/migrations/001_initial_schema.sql` is the immutable initial schema.
 `backend/src/schema.sql` remains its legacy reference snapshot; runtime now uses
 the migration files. Add future SQL as `002_description.sql`, `003_description.sql`,
@@ -120,9 +128,23 @@ schema drift monitor.
 
 ## Isolated PostgreSQL tests
 
-The financial integration suite accepts PostgreSQL 16.x and 17.x; the most recent
-recorded local run used 16.16, while CI uses the PostgreSQL 17 service. It requires a
-real PostgreSQL connection and does not fall back to PGlite.
+The Admin analytics endpoint reads invoice, payment and correction
+data in one read-only repeatable-read transaction on PostgreSQL; PGlite serializes the
+transaction. Auction cohorts use closure timestamps, and current outstanding uses
+effective payments. Payment activity uses recording timestamps and signed correction
+movements. The analytics response reports incomplete or inconsistent invoice snapshots.
+No reporting migration or index has been added. On an isolated PostgreSQL 16.16
+fixture with 1,000 invoices, two sellers, ten buyers, two species, 750 payments,
+250 corrections and one reversal, three analytics requests took 143.3, 141.7 and
+142.0 ms; a filtered request took 622.2 ms, a filtered collection request 132.3 ms,
+and CSV export 162.3 ms. The analytics response was 27,560 bytes and CSV 153,064 bytes.
+The fixture verified known totals. These local measurements are not a production
+scalability claim; the slower filtered query and index sufficiency merit profiling.
+
+The financial integration suite accepts PostgreSQL 16.x and 17.x. Phase 7 isolated
+and Phase 8 isolated integration runs passed 25 tests each on PostgreSQL 16.16 and 17.12; CI uses the
+PostgreSQL 17 service. It requires a real PostgreSQL connection and does not fall
+back to PGlite.
 
 `npm test` keeps frontend tests and the existing embedded PGlite backend tests,
 plus migration safety tests. Test commands disable dotenv loading and clear
@@ -155,7 +177,12 @@ Coverage includes fresh initialization, baseline adoption with records retained,
 concurrent initialization, repeat execution, history tracking, drift rejection,
 transaction rollback, changed-checksum rejection and persistence across reconnects.
 
-The latest regular `npm test` baseline was 76 frontend and 96 backend tests (172 total).
+The Phase 6 consolidated `npm test` run passed 77 frontend and 117 backend tests
+(194 total). The isolated PostgreSQL 16.16 suite passed 24 tests. Reporting browser
+checks passed seven scenarios per configured browser project; the separate monitoring
+preview suite passed seven per project. Additional report cache-control/private-field
+and 10,001-row export-limit checks passed separately after that regular run. These results do not establish exhaustive
+accessibility, browser, PostgreSQL-version or concurrency coverage.
 Frontend tests include rendering, translation parity and commission/retry helper tests.
 Backend API tests use
 isolated in-memory PGlite for rounding, commission boundaries and snapshots, settlement,

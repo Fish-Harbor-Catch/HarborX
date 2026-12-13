@@ -448,6 +448,7 @@ function HarborApp() {
         )}
         <ApplicationRoutes
           user={user}
+          nativeTransitions={!hadAuthenticatedSession.current}
           offline={offline}
           preferOffline={Boolean(offline && (localMode || !online))}
           auth={

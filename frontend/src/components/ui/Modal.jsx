@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from "react";
 import { X } from "lucide-react";
+import { useLanguage } from "../../i18n.jsx";
 
 /**
  * Reusable accessible Modal dialog foundation.
@@ -23,6 +24,7 @@ export function Modal({
   footer,
   ariaLabel,
 }) {
+  const { t } = useLanguage();
   const handleClose = onClose || close || (() => {});
   const closeRef = useRef(handleClose);
   closeRef.current = handleClose;
@@ -111,7 +113,7 @@ export function Modal({
             type="button"
             className="icon-btn"
             onClick={handleClose}
-            aria-label="Close dialog"
+            aria-label={t("modal_close_dialog", "Close dialog")}
           >
             <X size={21} aria-hidden="true" />
           </button>

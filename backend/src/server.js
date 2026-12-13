@@ -2,6 +2,7 @@ import "dotenv/config";
 import { createDatabase } from "./db.js";
 import { createApp } from "./app.js";
 import { seedDemo } from "./seed.js";
+import { startSessionCleanup } from "./session-cleanup.js";
 const production = process.env.NODE_ENV === "production";
 if (
   production &&
@@ -38,9 +39,11 @@ try {
 console.log(
   `HarborX API: http://localhost:${server.address().port} | ${db.kind}${demo ? " | demo accounts enabled" : ""}`,
 );
+const stopSessionCleanup = startSessionCleanup(db);
 for (const signal of ["SIGINT", "SIGTERM"])
   process.on(signal, () =>
     server.close(async () => {
+      await stopSessionCleanup();
       await db.close();
       process.exit(0);
     }),

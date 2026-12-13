@@ -11,6 +11,7 @@ COPY backend/package.json ./backend/package.json
 RUN npm ci --no-audit --no-fund
 
 # Copy frontend source code and build
+COPY backend/src/seo-policy.js ./backend/src/seo-policy.js
 COPY frontend ./frontend
 
 RUN npm run build -w frontend

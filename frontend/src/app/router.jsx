@@ -4,6 +4,7 @@ import Navigate from "./NavigationRedirect.jsx";
 import { LoginRoute, RegisterRoute } from "../features/auth/AuthPages.jsx";
 import ProtectedRoute from "./ProtectedRoute.jsx";
 import PageTransition from "../components/transitions/PageTransition.jsx";
+import SeoMetadata from "./SeoMetadata.jsx";
 import NotFoundPage from "./NotFoundPage.jsx";
 import { PUBLIC_PATHS } from "../features/public/routes.js";
 import {
@@ -37,6 +38,7 @@ export default function ApplicationRoutes({
   workspace,
   offline,
   preferOffline = false,
+  nativeTransitions = true,
 }) {
   const publicPage = preferOffline ? (
     <Navigate reason="offline" to="/offline" replace />
@@ -52,7 +54,8 @@ export default function ApplicationRoutes({
     </Suspense>
   );
   return (
-    <PageTransition enabled={!user && !preferOffline}>
+    <PageTransition enabled={!user && !preferOffline} nativeTransitions={nativeTransitions}>
+      <SeoMetadata />
       <Routes>
         {PUBLIC_PATHS.map((path) => (
           <Route key={path} path={path} element={publicPage} />
