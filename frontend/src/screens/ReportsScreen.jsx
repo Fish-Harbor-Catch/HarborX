@@ -8,6 +8,7 @@ import {
 import { Card, CardHeader } from "../components/ui/Card.jsx";
 import { money } from "../api.js";
 import { useLanguage } from "../i18n.jsx";
+import { FinancialAnalytics } from "./FinancialAnalytics.jsx";
 import { ReportTrends } from "./ReportTrends.jsx";
 
 /**
@@ -61,6 +62,12 @@ export function ReportsScreen({ lots = [], users = [] }) {
           <strong>{money(totalWeight)} kg</strong>
         </Card>
       </div>
+
+      <FinancialAnalytics
+        chartClass="bar-chart"
+        speciesHeading={t("reports_chart_volume_title", "Catch volume by species")}
+        exportLabel={t("action_export_csv", "Export CSV")}
+      />
 
       <ReportTrends lots={lots} users={users} completed={completed} />
 

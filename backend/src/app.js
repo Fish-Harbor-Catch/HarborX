@@ -286,7 +286,8 @@ export function createApp(
     fail(!lot, 404, "Auction lot not found.");
     return lot;
   };
-  const lotQuery = `SELECT l.*,u.name AS seller_name,w.name AS winner_name,
+  const effectivePaid = `(SELECT COALESCE(SUM(COALESCE((SELECT pc.corrected_amount FROM payment_corrections pc WHERE pc.payment_id=p.id ORDER BY pc.sequence_no DESC LIMIT 1),p.amount)),0) FROM payments p WHERE p.lot_id=l.id)`;
+  const lotQuery = `SELECT l.*,u.name AS seller_name,w.name AS winner_name, NOW() AS server_time,
   (SELECT p.version FROM lot_photos p WHERE p.lot_id=l.id) AS photo_version,
   (SELECT COUNT(*)::int FROM bids b WHERE b.lot_id=l.id) AS bid_count,
   ${effectivePaid} AS paid_amount,

@@ -1,4 +1,6 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import { deadlineDate, deadlineDuration } from "../payment-deadline.js";
+import { PaymentMonitoringScreen } from "./PaymentMonitoringScreen.jsx";
 import { ArrowUpRight } from "lucide-react";
 import {
   PageHeader,
@@ -16,14 +18,59 @@ import { Pagination, usePagination } from "../components/ui/Pagination.jsx";
  * Displays financial balances, recorded payments, outstanding amounts,
  * payment status filters, and invoice breakdown tables.
  */
-export function PaymentsScreen({ invoices = [], role = "seller", onOpen, title, defaultStatus = "all", initialSearch = "" }) {
+export function PaymentsScreen({ invoices = [], role = "seller", onOpen, onRefresh, title, defaultStatus = "all", initialSearch = "" }) {
   const { t } = useLanguage();
   const [filter, setFilter] = useState(defaultStatus);
   const [search, setSearch] = useState(initialSearch);
 
+  const [clock, setClock] = useState(() => performance.now());
+  const [anchor, setAnchor] = useState(() => performance.now());
+  const refreshed = useRef(new Set());
+  const refreshInFlight = useRef(false);
+  const refreshCountdown = () => {
+    if (refreshInFlight.current || !onRefresh) return;
+    refreshInFlight.current = true;
+    Promise.resolve().then(() => onRefresh()).finally(() => { refreshInFlight.current = false; });
+  };
+  useEffect(() => { const now = performance.now(); setAnchor(now); setClock(now); }, [invoices]);
+  useEffect(() => { const timer = setInterval(() => setClock(performance.now()), 30000); return () => clearInterval(timer); }, []);
+  useEffect(() => {
+    let hiddenAt;
+    const visibilityChanged = () => {
+      if (document.visibilityState === "hidden") hiddenAt = performance.now();
+      else if (hiddenAt !== undefined) {
+        const now = performance.now();
+        setClock(now);
+        if (now - hiddenAt >= 30000 && invoices.some((invoice) => invoice.payment_status !== "Paid")) {
+          for (const invoice of invoices) {
+            const initial = deadlineDuration(invoice.payment_due_at, invoice.server_time, 0);
+            const current = deadlineDuration(invoice.payment_due_at, invoice.server_time, now - anchor);
+            if (invoice.payment_status !== "Paid" && initial && !initial.overdue && current?.overdue) refreshed.current.add(`${invoice.id}:${invoice.payment_due_at}`);
+          }
+          refreshCountdown();
+        }
+        hiddenAt = undefined;
+      }
+    };
+    document.addEventListener("visibilitychange", visibilityChanged);
+    return () => document.removeEventListener("visibilitychange", visibilityChanged);
+  }, [invoices, onRefresh, anchor]);
+  useEffect(() => {
+    let crossed = false;
+    for (const invoice of invoices) {
+      const key = `${invoice.id}:${invoice.payment_due_at}`;
+      const initial = deadlineDuration(invoice.payment_due_at, invoice.server_time, 0);
+      const current = deadlineDuration(invoice.payment_due_at, invoice.server_time, clock - anchor);
+      if (invoice.payment_status !== "Paid" && initial && !initial.overdue && current?.overdue && !refreshed.current.has(key)) { refreshed.current.add(key); crossed = true; }
+    }
+    if (crossed) refreshCountdown();
+  }, [invoices, clock, anchor, onRefresh]);
+
   const shown = invoices.filter(
     (l) => (filter === "all" || l.payment_status === filter) &&
-      `${l.code} ${l.species} ${l.buyer_name || ""}`.toLowerCase().includes(search.trim().toLowerCase()),
+      [l.code, l.id, l.species, l.winner_name, l.buyer_name, l.seller_name].some((value) =>
+        String(value || "").toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()),
+      ),
   );
   const pagination = usePagination(shown, 12);
 
@@ -53,15 +100,27 @@ export function PaymentsScreen({ invoices = [], role = "seller", onOpen, title, 
         <Card variant="stat"><span className="muted">{t("phase5_overdue_count", "Overdue invoices")}</span><strong>{overdue.length}</strong></Card>
         <Card variant="stat">
           <span className="muted">{t("payments_stat_total_value", "Total invoice value")}</span>
-          <strong>LKR {money(totalFinalPrice)}</strong>
+          <strong>LKR {formatCents(sum("final_price"))}</strong>
+          <small>{t("payments_stat_total_value_sub", "Recorded auction sales")}</small>
         </Card>
         <Card variant="stat">
-          <span className="muted">{t("payments_stat_recorded", "Payments recorded")}</span>
-          <strong>LKR {money(totalPaidAmount)}</strong>
+          <span className="muted">{t("dashboard_commission", "Harbor commission")}</span>
+          <strong>LKR {formatCents(sum("commission"))}</strong>
+        </Card>
+        <Card variant="stat">
+          <span className="muted">{t("dashboard_net", "Seller net proceeds")}</span>
+          <strong>LKR {formatCents(sum("seller_net"))}</strong>
+        </Card>
+        <Card variant="stat">
+          <span className="muted">{t("dashboard_received", "Payments received from buyers")}</span>
+          <strong>LKR {formatCents(sum("paid_amount"))}</strong>
+          <small>{t("payments_stat_recorded", "Payments recorded")}</small>
+          <small>{t("payments_stat_recorded_sub", "Cash and bank references")}</small>
         </Card>
         <Card variant="stat">
           <span className="muted">{t("payments_stat_balance", "Outstanding balance")}</span>
-          <strong>LKR {money(totalBalance)}</strong>
+          <strong>LKR {formatCents(sum("outstanding_balance"))}</strong>
+          <small>{t("payments_stat_balance_sub", "Awaiting buyer payment")}</small>
         </Card>
       </div>
 
@@ -97,15 +156,19 @@ export function PaymentsScreen({ invoices = [], role = "seller", onOpen, title, 
               );
             })}
           </select>
-          <label>{t("payments_search", "Search payments")}
-            <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t("payments_search_hint", "Search invoice, species or name")} />
+          <label>
+            {t("payments_search", "Search payments")}
+            <input
+              type="search"
+              value={search}
+              onChange={(event) => { setSearch(event.target.value); pagination.setPage(1); }}
+              placeholder={t("payments_search_hint", "Search invoice, species or name")}
+            />
           </label>
-          <button type="button" className="btn secondary" onClick={() => { setSearch(""); setFilter("all"); }}>{t("payments_reset", "Clear search and filters")}</button>
+          <button type="button" className="btn secondary" onClick={() => { setSearch(""); setFilter("all"); pagination.setPage(1); }}>
+            {t("payments_reset", "Clear search and filters")}
+          </button>
         </CardHeader>
-        <label className="workspace-filter">
-          {t("payments_search", "Search invoices")}
-          <input value={search} onChange={(event) => { setSearch(event.target.value); pagination.setPage(1); }} />
-        </label>
 
         {shown.length > 0 ? (
           <div className="table-wrap" tabIndex={0} role="region" aria-label={t("payments_invoices_heading", "Auction invoices")}>

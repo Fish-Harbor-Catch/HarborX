@@ -2,6 +2,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 
 const directory = new URL("./migrations/", import.meta.url);
+const legacyPhotoMigration = "006_add_lot_photos.sql";
+const photoMigration = "011_add_lot_photos.sql";
 const tables = ["users", "lots", "bids", "payments", "audit_events"];
 const execute = (client, sql) =>
   typeof client.exec === "function" ? client.exec(sql) : client.query(sql);
@@ -127,6 +129,14 @@ export async function migrate(db, { migrationsDirectory = directory } = {}) {
     const { rows: history } = await client.query(
       "SELECT name, checksum FROM public.schema_migrations ORDER BY name",
     );
+    // The responsive PWA branch briefly used version 006 for photos.
+    // Validate that branch's history before adopting its photo migration.
+    const lastApplied = history.at(-1);
+    const legacyPhoto = lastApplied?.name === legacyPhotoMigration
+      && history.length === 6
+      && migrations.find(({ name }) => name === photoMigration)?.checksum === lastApplied.checksum
+      ? history.pop()
+      : null;
     for (let i = 0; i < history.length; i++) {
       if (
         history[i].name !== migrations[i]?.name ||
@@ -138,6 +148,13 @@ export async function migrate(db, { migrationsDirectory = directory } = {}) {
     }
     const applied = [];
     for (const migration of migrations.slice(history.length)) {
+      if (legacyPhoto && migration.name === photoMigration) {
+        await client.query(
+          "UPDATE public.schema_migrations SET name = $1 WHERE name = $2",
+          [photoMigration, legacyPhotoMigration],
+        );
+        continue;
+      }
       if (migration.name === "001_initial_schema.sql")
         await baseline(client, migration.sql);
       else await execute(client, migration.sql);

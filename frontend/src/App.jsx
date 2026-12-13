@@ -1,6 +1,15 @@
 import React, { useState, useEffect, useCallback, useEffectEvent, useRef } from "react";
 import { flushSync } from "react-dom";
 import { recordNavigation } from "./app/navigation-diagnostics.js";
+import { DeadlineExtension } from "./DeadlineExtension.jsx";
+import { PaymentHistoricalInfo } from "./PaymentHistoricalInfo.jsx";
+import {
+  paymentIntentForSubmission,
+  correctionIntentForSubmission,
+  correctionBalancePreview,
+  retainFinancialIntent,
+  readFinancialIntent,
+} from "./payment-retry.js";
 import { CatchPhoto } from "./components/domain/CatchPhoto.jsx";
 import {
   Anchor,
@@ -152,6 +161,9 @@ function HarborApp() {
     setSelected(null);
     setCatchForm(null);
   }, [location.pathname]);
+  // Avoid native transitions when returning from a protected workspace in WebKit.
+  const hadAuthenticatedSession = useRef(false);
+  if (user) hadAuthenticatedSession.current = true;
   const sessionGeneration = useRef(0);
   const refreshGeneration = useRef(0);
   function clearPrivateView() {
@@ -850,6 +862,7 @@ function HarborApp() {
               role={role}
               onOpen={setSelected}
               title={page === "sales" ? t("nav_sales", "Sales history") : page === "purchases" ? t("nav_purchases", "Purchase history") : undefined}
+              onRefresh={refresh}
               defaultStatus={page === "purchases" ? "Paid" : "all"}
               initialSearch={new URLSearchParams(location.search).get("lot") || ""}
             />
