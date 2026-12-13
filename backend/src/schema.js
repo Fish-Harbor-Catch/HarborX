@@ -122,7 +122,6 @@ export const bids = pgTable(
   ],
 );
 
-// This table exists in legacy installations created before versioned migrations.
 export const lotPhotos = pgTable(
   "lot_photos",
   {

@@ -83,7 +83,6 @@ const catchSchema = z.object({
     "Mirissa",
     "Trincomalee",
     "Beruwala",
-    "Other",
   ]),
   boat_name: z.string().trim().min(2).max(100),
   arrival_at: z.iso.datetime(),

@@ -1038,6 +1038,7 @@ test("only the manager can reject a pending catch, which stays hidden from buyer
 test("invalid catch details are rejected", async () => {
   for (const invalid of [
     { species: "Shark" },
+    { harbor: "Other" },
     { weight: 0 },
     { weight: -5 },
     { weight: 50001 },

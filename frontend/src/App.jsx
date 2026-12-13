@@ -1154,7 +1154,10 @@ function CatchForm({ value, user, onClose, run, busy, onDraft, online }) {
           </label>
           <label>
             {t("catch_field_harbor", "Arrival harbor")}
-            <select name="harbor" defaultValue={value.harbor || "Dikkowita"}>
+            <select name="harbor" required defaultValue={value.harbor === "Other" ? "" : value.harbor || "Dikkowita"}>
+              {value.harbor === "Other" && (
+                <option value="" disabled>{t("catch_select_harbor", "Select a harbor")}</option>
+              )}
               {[
                 [
                   "Dikkowita",
@@ -1168,10 +1171,6 @@ function CatchForm({ value, user, onClose, run, busy, onDraft, online }) {
                   `${t("harbor_trincomalee", "Trincomalee")} — திருகோணமலை`,
                 ],
                 ["Beruwala", `${t("harbor_beruwala", "Beruwala")} — பேருவளை`],
-                [
-                  "Other",
-                  `${t("harbor_other", "Other harbor")} — பிற துறைமுகம்`,
-                ],
               ].map(([val, label]) => (
                 <option key={val} value={val}>
                   {label}
