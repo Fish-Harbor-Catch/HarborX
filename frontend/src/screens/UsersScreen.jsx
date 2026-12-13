@@ -23,7 +23,8 @@ export function UsersScreen({ users = [], run, busy = false }) {
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState("all");
 
-  const filteredUsers = users.filter((u) =>
+  const listedUsers = users.filter((u) => u.active || !u.email.endsWith("@harborx.demo"));
+  const filteredUsers = listedUsers.filter((u) =>
     (roleFilter === "all" || u.role === roleFilter) &&
     `${u.name} ${u.email} ${u.boat_name || ""}`.toLowerCase().includes(search.trim().toLowerCase()),
   );
@@ -41,7 +42,7 @@ export function UsersScreen({ users = [], run, busy = false }) {
         <CardHeader>
           <div>
             <h2>
-              {t("users_heading", "Registered accounts")} <span className="count">{users.length}</span>
+              {t("users_heading", "Registered accounts")} <span className="count">{listedUsers.length}</span>
             </h2>
             <p>{t("users_heading_sub", "Only verified Buyers can participate in bidding.")}</p>
           </div>
@@ -108,7 +109,7 @@ export function UsersScreen({ users = [], run, busy = false }) {
                     </td>
                     <td>
                       <div className="table-actions">
-                        {u.role === "buyer" && verificationStatus(u) !== "verified" && (
+                        {u.role !== "admin" && verificationStatus(u) !== "verified" && (
                           <Button
                             size="sm"
                             variant="primary"
@@ -120,14 +121,16 @@ export function UsersScreen({ users = [], run, busy = false }) {
                                     method: "PATCH",
                                     body: { verification_status: "verified" },
                                   }),
-                                t("user_verified_toast", "Buyer verified."),
+                                u.role === "seller"
+                                  ? t("seller_approved_toast", "Seller approved.")
+                                  : t("user_verified_toast", "Buyer verified."),
                               )
                             }
                           >
-                            {t("action_verify", "Verify")}
+                            {u.role === "seller" ? t("action_approve", "Approve") : t("action_verify", "Verify")}
                           </Button>
                         )}
-                        {u.role === "buyer" && verificationStatus(u) !== "rejected" && (
+                        {u.role !== "admin" && verificationStatus(u) !== "rejected" && (
                           <Button
                             size="sm"
                             variant="secondary"
@@ -137,13 +140,15 @@ export function UsersScreen({ users = [], run, busy = false }) {
                                 method: "PATCH",
                                 body: { verification_status: "rejected" },
                               }),
-                              t("user_rejected_toast", "Buyer verification rejected."),
+                              u.role === "seller"
+                                ? t("seller_rejected_toast", "Seller approval rejected.")
+                                : t("user_rejected_toast", "Buyer verification rejected."),
                             )}
                           >
                             {t("action_reject", "Reject")}
                           </Button>
                         )}
-                        {u.role === "buyer" && verificationStatus(u) !== "pending" && (
+                        {u.role !== "admin" && verificationStatus(u) !== "pending" && (
                           <Button
                             size="sm"
                             variant="secondary"
@@ -153,7 +158,9 @@ export function UsersScreen({ users = [], run, busy = false }) {
                                 method: "PATCH",
                                 body: { verification_status: "pending" },
                               }),
-                              t("user_reset_verification_toast", "Buyer verification reset to pending."),
+                              u.role === "seller"
+                                ? t("seller_reset_verification_toast", "Seller approval reset to pending.")
+                                : t("user_reset_verification_toast", "Buyer verification reset to pending."),
                             )}
                           >
                             {t("action_reset", "Reset")}

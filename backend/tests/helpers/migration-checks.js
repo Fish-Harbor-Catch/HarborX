@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { migrate } from "../../src/migrations.js";
 const schema = readFileSync(
-  new URL("../../src/schema.sql", import.meta.url),
+  new URL("./legacy-schema.sql", import.meta.url),
   "utf8",
 );
 

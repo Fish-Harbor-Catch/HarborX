@@ -133,7 +133,7 @@ function navigationCases(getOrigin = () => "") {
       await screen(page, dashboard, dashboards[role], testInfo);
       await page.goForward();
       await screen(page, `/${role}/auctions`, "Auctions", testInfo);
-      await page.getByRole("button", { name: "Sign out", exact: true }).click();
+      await page.getByRole("button", { name: "Sign out", exact: true }).click(); await page.getByRole("dialog", { name: "Sign out?", exact: true }).getByRole("button", { name: "Sign out", exact: true }).click();
       await expect
         .poll(() => page.evaluate(() => location.pathname))
         .toBe("/login");

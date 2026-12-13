@@ -189,7 +189,8 @@ test("AppShell.jsx composes Sidebar, Topbar, DemoRibbon, main content, and PwaSt
   assert.match(code, /<Sidebar/);
   assert.match(code, /<Topbar/);
   assert.match(code, /<DemoRibbon/);
-  assert.match(code, /<main id="main-content">/);
+  assert.match(code, /<main id="main-content" tabIndex={-1}>/);
+  assert.match(code, /href="#main-content"/);
   assert.match(code, /<MobileNavigation/);
   assert.match(code, /PwaStatus/);
 });

@@ -62,7 +62,7 @@ export function OverviewScreen({
 
       <section className="stats-grid workspace-metrics" aria-label="Key statistics">
         {stats.map(({ label, value, sub, icon: Icon, color }) => (
-          <Card variant="stat" key={label}>
+          <Card variant="stat" key={label} data-tone={color}>
             <div className="stat-top">
               <span>{label}</span>
               <div className={`stat-icon ${color}`}>
@@ -94,7 +94,7 @@ export function OverviewScreen({
         </div>
       </Card>
 
-      <div className="overview-grid">
+      <div className={role === "admin" ? "overview-grid overview-grid-single" : "overview-grid"}>
         <Card className="auctions-panel">
           <CardHeader>
             <h2>
@@ -181,21 +181,23 @@ export function OverviewScreen({
           )}
         </Card>
 
-        <Card className="activity-panel">
-          <CardHeader>
-            <h2>{t("overview_panel_recent_activity", "Recent activity")}</h2>
-            <Clock size={17} aria-hidden="true" />
-          </CardHeader>
-          <ActivityList events={events.slice(0, 4)} />
-          <Button
-            variant="text"
-            className="activity-link"
-            onClick={() => onNavigate("activity")}
-          >
-            {t("action_view_activity", "View activity log")}{" "}
-            <ArrowRight size={15} aria-hidden="true" />
-          </Button>
-        </Card>
+        {role !== "admin" && (
+          <Card className="activity-panel">
+            <CardHeader>
+              <h2>{t("overview_panel_recent_activity", "Recent activity")}</h2>
+              <Clock size={17} aria-hidden="true" />
+            </CardHeader>
+            <ActivityList events={events.slice(0, 4)} />
+            <Button
+              variant="text"
+              className="activity-link"
+              onClick={() => onNavigate("activity")}
+            >
+              {t("action_view_activity", "View activity log")}{" "}
+              <ArrowRight size={15} aria-hidden="true" />
+            </Button>
+          </Card>
+        )}
       </div>
       <AuctionRules />
     </>

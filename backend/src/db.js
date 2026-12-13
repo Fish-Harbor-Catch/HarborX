@@ -5,6 +5,19 @@ import pg from "pg";
 import { migrate } from "./migrations.js";
 import { postgresPoolConfig } from "./deployment-config.js";
 import { PGlite } from "@electric-sql/pglite";
+import { drizzle as postgresOrm } from "drizzle-orm/node-postgres";
+import { drizzle as embeddedOrm } from "drizzle-orm/pglite";
+
+function databaseClient(client, createOrm) {
+  const orm = createOrm(client);
+  return {
+    query: (sql, params) => client.query(sql, params),
+    withOrm: (fn) => fn(orm),
+    // PGlite uses exec for migration files containing multiple statements.
+    ...(client.exec && { exec: (sql) => client.exec(sql) }),
+  };
+}
+
 export async function createDatabase({
   url = process.env.DATABASE_URL,
   memory = false,
@@ -18,13 +31,13 @@ export async function createDatabase({
       console.error("Idle PostgreSQL connection lost:", error.message),
     );
     db = {
+      ...databaseClient(pool, postgresOrm),
       kind: "postgresql",
-      query: (sql, params = []) => pool.query(sql, params),
       transaction: async (fn) => {
         const c = await pool.connect();
         try {
           await c.query("BEGIN");
-          const result = await fn(c);
+          const result = await fn(databaseClient(c, postgresOrm));
           await c.query("COMMIT");
           return result;
         } catch (e) {
@@ -41,6 +54,7 @@ export async function createDatabase({
     if (!memory) mkdirSync(path, { recursive: true });
     const pglite = new PGlite(memory ? undefined : path);
     await pglite.waitReady;
+    const client = databaseClient(pglite, embeddedOrm);
     // A single embedded connection requires a queue around all queries and transactions.
     let tail = Promise.resolve();
     const serial = (fn) => {
@@ -50,8 +64,10 @@ export async function createDatabase({
     };
     db = {
       kind: "embedded-postgresql",
-      query: (sql, params = []) => serial(() => pglite.query(sql, params)),
-      transaction: (fn) => serial(() => pglite.transaction((c) => fn(c))),
+      query: (sql, params) => serial(() => client.query(sql, params)),
+      withOrm: (fn) => serial(() => client.withOrm(fn)),
+      transaction: (fn) =>
+        serial(() => pglite.transaction((c) => fn(databaseClient(c, embeddedOrm)))),
       close: () => pglite.close(),
     };
   }

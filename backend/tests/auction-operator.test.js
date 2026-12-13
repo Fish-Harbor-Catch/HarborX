@@ -22,11 +22,10 @@ test("operator provisioning assigns, transfers, audits and rolls back safely", a
     const events = (await db.query("SELECT detail FROM audit_events WHERE action='Auction officer changed' ORDER BY created_at")).rows;
     assert.equal(events.length, 2);
     assert.match(events[1].detail, /one@test.invalid -> two@test.invalid/);
-    const failingDb = { transaction: (fn) => db.transaction((c) => fn({ query: (sql, args) => {
-      if (sql.startsWith("INSERT INTO audit_events")) throw new Error("audit unavailable");
-      return c.query(sql, args);
-    } })) };
-    await assert.rejects(assignAuctionOperator(failingDb, "one@test.invalid"), /audit unavailable/);
+    await db.query(`ALTER TABLE audit_events ADD CONSTRAINT test_audit_unavailable
+      CHECK (action <> 'Auction officer changed') NOT VALID`);
+    await assert.rejects(assignAuctionOperator(db, "one@test.invalid"),
+      (error) => error.cause?.constraint === "test_audit_unavailable");
     assert.deepEqual(await officers(), ["two@test.invalid"]);
     assert.equal((await db.query("SELECT * FROM audit_events")).rows.length, 2);
   } finally {

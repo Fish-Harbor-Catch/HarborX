@@ -124,11 +124,11 @@ test('retained extension is isolated between admins and survives UI reauthentica
   await expect.poll(() => sent.length).toBe(2);
   expect(JSON.parse(await page.evaluate((k) => localStorage.getItem(k), key)).request_key).toBe(original.request_key);
   await page.getByRole('dialog').getByRole('button', { name: 'Close dialog' }).click();
-  await page.getByRole('button', { name: 'Sign out' }).click(); await signIn(page, 'browser-admin@harborx.demo'); await navigatePayments(page);
+  await page.getByRole('button', { name: 'Sign out' }).click(); await page.getByRole("dialog", { name: "Sign out?", exact: true }).getByRole("button", { name: "Sign out", exact: true }).click(); await signIn(page, 'browser-admin@harborx.demo'); await navigatePayments(page);
   const other = await openForm(page, invoice); await expect(other.getByLabel('Extension reason')).toHaveValue(''); expect(sent).toHaveLength(2);
   expect(await page.evaluate((k) => localStorage.getItem(k), key)).not.toBeNull();
   await page.getByRole('dialog').getByRole('button', { name: 'Close dialog' }).click();
-  await page.getByRole('button', { name: 'Sign out' }).click(); await signIn(page, 'admin@harborx.demo'); await navigatePayments(page);
+  await page.getByRole('button', { name: 'Sign out' }).click(); await page.getByRole("dialog", { name: "Sign out?", exact: true }).getByRole("button", { name: "Sign out", exact: true }).click(); await signIn(page, 'admin@harborx.demo'); await navigatePayments(page);
   await page.getByRole('row').filter({ hasText: invoice.code }).getByRole('button', { name: /Details/ }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Payments', exact: true }).click(); await page.getByRole('button', { name: 'Extend payment deadline' }).click();
   await expect(page.locator('form').filter({ has: page.getByRole('button', { name: 'Retry extension' }) })).toContainText('Browser safety verification');
@@ -187,6 +187,6 @@ test('extension history administrative details are hidden from buyers and seller
     await page.getByRole('dialog').getByRole('button', { name: 'Payments', exact: true }).click();
     await expect(page.getByRole('region', { name: 'Deadline extension history' })).toHaveCount(0);
     await page.getByRole('dialog').getByRole('button', { name: 'Close dialog' }).click();
-    await page.getByRole('button', { name: 'Sign out' }).click();
+    await page.getByRole('button', { name: 'Sign out' }).click(); await page.getByRole("dialog", { name: "Sign out?", exact: true }).getByRole("button", { name: "Sign out", exact: true }).click();
   }
 });

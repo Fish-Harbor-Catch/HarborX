@@ -81,7 +81,7 @@ test('PostgreSQL corrections and extensions are idempotent with atomic audit rol
 
 test('PostgreSQL payment history uses a repeatable-read snapshot across concurrent payment', async () => {
   const id = await invoice(); let entered, release; const reached = new Promise(r=>{entered=r}); const gate = new Promise(r=>{release=r}); let isolation;
-  const wrapped = { ...db, transaction: (fn) => db.transaction((client) => fn({ query: async (sql, params) => {
+  const wrapped = { ...db, transaction: (fn) => db.transaction((client) => fn({ ...client, query: async (sql, params) => {
     if (sql === 'SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY') { const out=await client.query(sql,params); isolation=(await client.query('SHOW transaction_isolation')).rows[0].transaction_isolation; return out; }
     if (sql.startsWith('SELECT p.id,p.lot_id,p.amount')) { entered(); await gate; }
     return client.query(sql,params);
@@ -108,7 +108,7 @@ test('PostgreSQL monitoring uses one repeatable-read snapshot during concurrent 
   const buyerId = (await buyer.get('/api/auth/me')).body.user.id;
   const baseline = (await admin.get('/api/admin/payment-monitoring')).body.buyers.find(row=>row.buyer_id===buyerId);
   let entered, release, isolation; const reached=new Promise(r=>{entered=r}), gate=new Promise(r=>{release=r});
-  const wrapped = { ...db, transaction: (fn) => db.transaction((client) => fn({ query: async (sql, params) => {
+  const wrapped = { ...db, transaction: (fn) => db.transaction((client) => fn({ ...client, query: async (sql, params) => {
     if (sql === 'SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY') { const out=await client.query(sql,params); isolation=(await client.query('SHOW transaction_isolation')).rows[0].transaction_isolation; return out; }
     if (sql === 'SELECT id,lot_id,amount,created_at FROM payments') { entered(); await gate; }
     return client.query(sql,params);
@@ -145,7 +145,7 @@ test('PostgreSQL 90-day monitoring window includes exact endpoints only', async 
     await db.query("INSERT INTO users(id,name,email,password_hash,role,verified,verification_status) VALUES($1,'Boundary buyer',$2,'test','buyer',TRUE,'verified')",[id,`${id}@example.invalid`]);
     await db.query("INSERT INTO lots(id,code,seller_id,species,grade,weight,base_price,harbor,arrival_at,status,winner_id,final_price,commission,closed_at,original_payment_due_at,payment_due_at) VALUES($1,$2,$3,'Tuna','A',1,100,'Galle',NOW(),'closed',$4,100,5,$5,$6,$6)",[randomUUID(),`PG-BOUNDARY-${index}`,sellerId,id,new Date(time-3600000).toISOString(),new Date(time).toISOString()]);
   }
-  const wrapped={...db,transaction:(fn)=>db.transaction(client=>fn({query:(sql,params)=>sql==='SELECT NOW() AS server_time' ? Promise.resolve({rows:[{server_time:new Date(cutoff)}]}) : client.query(sql,params)}))};
+  const wrapped={...db,transaction:(fn)=>db.transaction(client=>fn({ ...client, query:(sql,params)=>sql==='SELECT NOW() AS server_time' ? Promise.resolve({rows:[{server_time:new Date(cutoff)}]}) : client.query(sql,params)}))};
   const agent=request.agent(createApp(wrapped,{testing:true,monitoringPreview:'true',secret:'boundary-test-only-secret'}));
   assert.equal((await agent.post('/api/auth/login').send({email:'admin@harborx.demo',password:DEMO_PASSWORD})).status,200);
   const result=await agent.get('/api/admin/payment-monitoring');assert.equal(result.status,200);
@@ -205,7 +205,7 @@ test('PostgreSQL correction audit failure preserves original payment and balance
 });
 test('PostgreSQL conflicting payments reach the lot lock on independent connections', async () => {
   const id=await invoice(),path=`/api/lots/${id}/payments`;let count=0,release;const gate=new Promise(r=>{release=r}), pids=[];
-  const wrapped={...db,transaction:(fn)=>db.transaction(client=>fn({query:async(sql,params)=>{
+  const wrapped={...db,transaction:(fn)=>db.transaction(client=>fn({ ...client, query:async(sql,params)=>{
     if(sql==='SELECT * FROM lots WHERE id=$1 FOR UPDATE' && params?.[0]===id){pids.push((await client.query('SELECT pg_backend_pid() AS pid')).rows[0].pid);if(++count===2)release();await gate;}
     return client.query(sql,params);
   }}))};
@@ -220,7 +220,7 @@ test('PostgreSQL forced lock orders serialize extension against settlement and c
     const id=await invoice(),path=`/api/lots/${id}/payments`; let paymentId;
     if(mode.includes('correction')) {const p=await admin.post(path).send({amount:60000,method:'cash',reference:'ORDER-SEED',request_key:randomUUID()});assert.equal(p.status,201);paymentId=p.body.payment.id;}
     let firstLocked,secondAttempt,release;const locked=new Promise(r=>{firstLocked=r}),attempted=new Promise(r=>{secondAttempt=r}),gate=new Promise(r=>{release=r});const pids=[];
-    const wrapped={...db,transaction:(fn)=>db.transaction(client=>fn({query:async(sql,params)=>{
+    const wrapped={...db,transaction:(fn)=>db.transaction(client=>fn({ ...client, query:async(sql,params)=>{
       if(sql==='SELECT * FROM lots WHERE id=$1 FOR UPDATE' && params?.[0]===id) {
         pids.push((await client.query('SELECT pg_backend_pid() AS pid')).rows[0].pid);
         if(pids.length===1){const result=await client.query(sql,params);firstLocked();await gate;return result;}
@@ -256,7 +256,7 @@ test('PostgreSQL financial reporting retains one repeatable-read snapshot during
   const id=await invoice(), lot=(await admin.get(`/api/lots/${id}`)).body.lot;
   const date=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Colombo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
   let entered,release;const reached=new Promise(r=>{entered=r}),gate=new Promise(r=>{release=r});let paused=false;
-  const wrapped={...db,transaction:fn=>db.transaction(client=>fn({query:async(sql,parameters)=>{const result=await client.query(sql,parameters);if(!paused&&sql.includes('AS auction_count')&&sql.includes('AS inconsistent')){paused=true;entered();await gate;}return result;}}))};
+  const wrapped={...db,transaction:fn=>db.transaction(client=>fn({ ...client, query:async(sql,parameters)=>{const result=await client.query(sql,parameters);if(!paused&&sql.includes('AS auction_count')&&sql.includes('AS inconsistent')){paused=true;entered();await gate;}return result;}}))};
   const pending=financialReport(wrapped,{period:'daily',date,search:lot.code});await reached;
   try{assert.equal((await admin.post(`/api/lots/${id}/payments`).send({amount:25000,method:'cash',reference:'REPORT-SNAPSHOT',request_key:randomUUID()})).status,201);}finally{release();}
   const old=await pending;assert.equal(Number(old.summary.paid),0);assert.equal(Number(old.rows[0].paid_amount),0);
@@ -285,6 +285,6 @@ test('PostgreSQL reporting benchmark preserves totals for the isolated thousand-
   const filteredStart=performance.now(),filtered=await admin.get('/api/reports/analytics').query({...query,species:'Sardine'}),filteredMs=performance.now()-filteredStart;assert.equal(filtered.status,200);assert.equal(filtered.body.summary.auction_count,500);assert.equal(Number(filtered.body.summary.gross),50000);
   const start=performance.now(),csv=await admin.get('/api/reports/analytics/export').query({...query,type:'auctions'}),exportMs=performance.now()-start;assert.equal(csv.status,200);assert.equal(csv.text.split('\r\n').length,1001);
   console.log(`PostgreSQL report benchmark: invoices=1000 sellers=2 buyers=10 species=2 payments=750 corrections=250 reversals=1 report_ms=${times.map(n=>n.toFixed(1)).join(',')} collection_ms=${collectionMs.toFixed(1)} filtered_ms=${filteredMs.toFixed(1)} export_ms=${exportMs.toFixed(1)} report_bytes=${Buffer.byteLength(JSON.stringify(result.body))} csv_bytes=${Buffer.byteLength(csv.text)}`);
-  const plans=[];const profiled={...db,transaction:fn=>db.transaction(client=>fn({query:async(sql,values)=>{const result=await client.query(sql,values);if(sql.startsWith('WITH ')){const explained=(await client.query(`EXPLAIN (ANALYZE, FORMAT JSON) ${sql}`,values)).rows[0]['QUERY PLAN'][0];plans.push({kind:sql.includes('SELECT * FROM cohort')?'invoice_page':sql.includes('activity_events')?'activity':sql.includes('AS auction_count')?'aggregate':'other',ms:explained['Execution Time'],node:explained.Plan['Node Type']});}return result;}}))};
+  const plans=[];const profiled={...db,transaction:fn=>db.transaction(client=>fn({ ...client, query:async(sql,values)=>{const result=await client.query(sql,values);if(sql.startsWith('WITH ')){const explained=(await client.query(`EXPLAIN (ANALYZE, FORMAT JSON) ${sql}`,values)).rows[0]['QUERY PLAN'][0];plans.push({kind:sql.includes('SELECT * FROM cohort')?'invoice_page':sql.includes('activity_events')?'activity':sql.includes('AS auction_count')?'aggregate':'other',ms:explained['Execution Time'],node:explained.Plan['Node Type']});}return result;}}))};
   const profile=await financialReport(profiled,{...query,species:'Sardine'});assert.equal(profile.summary.auction_count,500);plans.sort((a,b)=>b.ms-a.ms);console.log('PostgreSQL filtered report slowest plans:',JSON.stringify(plans.slice(0,3)));
 });

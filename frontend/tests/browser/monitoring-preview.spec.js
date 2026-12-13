@@ -64,7 +64,7 @@ test('buyer and seller cannot access enabled admin monitoring', async ({ page })
     await payments(page); await expect(page.getByRole('heading', { name: 'Payment monitoring preview' })).toHaveCount(0);
     expect(requests).toBe(0);
     expect(await page.evaluate(async () => (await fetch('/api/admin/payment-monitoring')).status)).toBe(403);
-    await page.getByRole('button', { name: 'Sign out' }).click();
+    await page.getByRole('button', { name: 'Sign out' }).click(); await page.getByRole("dialog", { name: "Sign out?", exact: true }).getByRole("button", { name: "Sign out", exact: true }).click();
   }
 });
 

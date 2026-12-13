@@ -560,11 +560,24 @@ test("only admins can change valid buyer verification statuses", async () => {
     (await admin.patch(`/api/users/${target.id}`).send({ verified: true, verification_status: "verified" })).status,
     400,
   );
-  const sellerUser = users.body.users.find((u) => u.email === "seller@harborx.demo");
-  assert.equal(
-    (await admin.patch(`/api/users/${sellerUser.id}`).send({ verification_status: "rejected" })).status,
-    400,
-  );
+});
+test("new sellers need admin approval to submit or edit catches", async () => {
+  const applicant = request.agent(app);
+  const registration = await applicant.post("/api/auth/register").send({
+    name: "Seller Applicant",
+    email: "seller-applicant@example.test",
+    password: "test-only-password-123",
+    role: "seller",
+  }).expect(201);
+  assert.equal(registration.body.user.verification_status, "pending");
+  const userPath = `/api/users/${registration.body.user.id}`;
+  await applicant.patch(userPath).send({ verification_status: "verified" }).expect(403);
+  await applicant.post("/api/lots").send(catchData()).expect(403);
+  await admin.patch(userPath).send({ verification_status: "verified" }).expect(200);
+  const created = await applicant.post("/api/lots").send(catchData()).expect(201);
+  await admin.patch(userPath).send({ verification_status: "rejected" }).expect(200);
+  await applicant.patch(`/api/lots/${created.body.lot.id}`).send(catchData()).expect(403);
+  await applicant.post("/api/lots").send(catchData()).expect(403);
 });
 test("auction operations require the active designated officer", async () => {
   const officer = (await admin.get("/api/auth/me")).body.user;
@@ -996,6 +1009,7 @@ test("only the owning seller can edit a catch, and only while it is pending", as
     role: "seller",
   });
   assert.equal(registered.status, 201, JSON.stringify(registered.body));
+  await admin.patch(`/api/users/${registered.body.user.id}`).send({ verification_status: "verified" }).expect(200);
   assert.equal((await otherSeller.patch(url).send(catchData())).status, 403);
   assert.equal((await buyer.patch(url).send(catchData())).status, 403);
 

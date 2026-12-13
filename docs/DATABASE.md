@@ -1,5 +1,11 @@
 # Database setup, migrations and CI
 
+Routine application reads and writes use Drizzle ORM with the table mappings
+in `backend/src/schema.js`. PostgreSQL and PGlite share these models. Financial
+report queries, the auction lot lock, and versioned migrations use SQL. When
+changing the database schema, add a forward migration and update the
+corresponding Drizzle models.
+
 ## Local PostgreSQL
 
 Use Node.js 22 LTS and `npm ci` from the repository root. Docker currently uses
@@ -44,10 +50,10 @@ expiry index, so cleanup query cost and session-retention requirements should be
 reviewed for the deployment before considering a forward migration.
 
 `backend/src/migrations/001_initial_schema.sql` is the immutable initial schema.
-`backend/src/schema.sql` remains its legacy reference snapshot; runtime now uses
-the migration files. Add future SQL as `002_description.sql`, `003_description.sql`,
-etc. With migrations 001 through 010 present, use `011_description.sql` for the
-next migration. Use unique three-digit versions in increasing order. Never edit applied
+`backend/tests/helpers/legacy-schema.sql` is the pre-migration fixture used to
+test upgrades of existing databases. With migrations 001 through 010 present,
+use `011_description.sql` for the next migration. Use unique three-digit
+versions in increasing order. Never edit applied
 files, insert migrations before applied versions, or delete history rows.
 The runner rejects missing, reordered or checksum-altered applied files.
 
