@@ -3,6 +3,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import React from "react";
 import { renderToString } from "react-dom/server";
 import { seoHead, routeHtml } from "../../backend/src/seo-policy.js";
+import { PUBLIC_PATHS } from "../src/features/public/routes.js";
 
 // Render before Vite's PWA precache is generated, so its index revision matches final HTML.
 const vite = await createServer({
@@ -56,6 +57,9 @@ await build({ plugins: [plugin] });
 const template = await readFile("dist/index.html", "utf8");
 await writeFile("dist/private.html", routeHtml(template, "/login"));
 await writeFile("dist/404.html", routeHtml(template, "/not-found"));
+await Promise.all(PUBLIC_PATHS.filter((path) => path !== "/").map((path) =>
+  writeFile(`dist${path}.html`, routeHtml(template, path)),
+));
 const result = await readFile("dist/index.html", "utf8");
 if (!result.includes("Connecting Sri Lanka") || result.includes('src="/src/'))
   throw new Error("Public prerender content/assets missing");

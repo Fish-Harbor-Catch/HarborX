@@ -718,17 +718,22 @@ function HarborApp() {
                   </button>
                 </div>
               )}
-              {role === "buyer" &&
-                !user.verified &&
-                ["overview", "auctions", "bids"].includes(page) && (
-                  <div className="alert warning">
-                    <ShieldCheck size={18} />
-                    {t(
-                      "helper_buyer_unverified",
-                      "Buyer verification pending. You can browse auctions while you wait.",
-                    )}
-                  </div>
-                )}
+              {role === "buyer" && !buyerVerified && (
+                <div className="alert warning">
+                  <ShieldCheck size={18} />
+                  {user.verification_status === "rejected"
+                    ? t("status_rejected", "Rejected")
+                    : t("helper_buyer_unverified", "Your buyer account is awaiting manager verification. You can browse auctions while you wait.")}
+                </div>
+              )}
+              {role === "seller" && user.verification_status !== "verified" && (
+                <div className="alert warning" role="status">
+                  <ShieldCheck size={18} aria-hidden="true" />
+                  {user.verification_status === "rejected"
+                    ? t("helper_seller_rejected", "Your seller approval was rejected. Contact a HarborX admin for help.")
+                    : t("helper_seller_pending", "Your seller account needs admin approval before you can submit catches.")}
+                </div>
+              )}
             </>
           }
           modals={
@@ -1149,7 +1154,10 @@ function CatchForm({ value, user, onClose, run, busy, onDraft, online }) {
           </label>
           <label>
             {t("catch_field_harbor", "Arrival harbor")}
-            <select name="harbor" defaultValue={value.harbor || "Dikkowita"}>
+            <select name="harbor" required defaultValue={value.harbor === "Other" ? "" : value.harbor || "Dikkowita"}>
+              {value.harbor === "Other" && (
+                <option value="" disabled>{t("catch_select_harbor", "Select a harbor")}</option>
+              )}
               {[
                 [
                   "Dikkowita",
@@ -1163,10 +1171,6 @@ function CatchForm({ value, user, onClose, run, busy, onDraft, online }) {
                   `${t("harbor_trincomalee", "Trincomalee")} — திருகோணமலை`,
                 ],
                 ["Beruwala", `${t("harbor_beruwala", "Beruwala")} — பேருவளை`],
-                [
-                  "Other",
-                  `${t("harbor_other", "Other harbor")} — பிற துறைமுகம்`,
-                ],
               ].map(([val, label]) => (
                 <option key={val} value={val}>
                   {label}

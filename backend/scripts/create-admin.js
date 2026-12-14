@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { createDatabase } from "../src/db.js";
 import { hashPassword } from "../src/security.js";
 import { z } from "zod";
+import { users } from "../src/schema.js";
 const d = z
   .object({
     name: z.string().min(2),
@@ -22,13 +23,23 @@ if (!d.success) {
 const db = await createDatabase();
 try {
   const u = d.data;
-  await db.query(
-    "INSERT INTO users(id,name,email,password_hash,role,verified,verification_status) VALUES($1,$2,$3,$4,'admin',TRUE,'verified')",
-    [randomUUID(), u.name, u.email, hashPassword(u.password)],
-  );
-  console.log(`Admin created: ${u.email}`);
-} catch (e) {
-  console.error(e.code === "23505" ? "This email already exists." : e.message);
+  const [admin] = await db.withOrm((orm) => orm.insert(users).values({
+    id: randomUUID(),
+    name: u.name,
+    email: u.email,
+    password_hash: hashPassword(u.password),
+    role: "admin",
+    verified: true,
+    verification_status: "verified",
+  }).onConflictDoNothing({ target: users.email }).returning({ email: users.email }));
+  if (admin) console.log(`Admin created: ${admin.email}`);
+  else {
+    console.error("This email already exists.");
+    process.exitCode = 1;
+  }
+} catch {
+  // ORM errors can include bound values, including credential hashes.
+  console.error("Admin could not be created.");
   process.exitCode = 1;
 } finally {
   await db.close();

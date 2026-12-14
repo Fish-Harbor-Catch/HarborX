@@ -113,7 +113,15 @@ test("logout and browser Back never reveal protected content", async ({
   await login(page);
   await go(page, "My catches");
   await go(page, "Auctions");
-  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  const signOut = page.getByRole("banner").getByRole("button", { name: "Sign out", exact: true });
+  const confirmation = page.getByRole("dialog", { name: "Sign out?", exact: true });
+  await signOut.click();
+  await confirmation.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(confirmation).toBeHidden();
+  expect((await page.request.get("/api/auth/me")).status()).toBe(200);
+
+  await signOut.click();
+  await confirmation.getByRole("button", { name: "Sign out", exact: true }).click();
   await expect(page).toHaveURL("/login");
   expect((await page.request.get("/api/auth/me")).status()).toBe(401);
   await page.goBack();

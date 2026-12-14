@@ -7,6 +7,7 @@ import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp } from "../src/app.js";
+import { createDatabase } from "../src/db.js";
 import {
   configureProxyTrust,
   postgresPoolConfig,
@@ -97,21 +98,17 @@ test("real auth limiter separates clients and cannot be bypassed with spoofed le
   );
 });
 
-test("health probes bypass exhausted API limits; liveness is database-independent", async () => {
+test("health probes bypass exhausted API limits; liveness is database-independent", async (t) => {
+  const database = await createDatabase({ url: null, memory: true });
+  t.after(() => database.close());
   let calls = 0;
   let failing = false;
   const app = withProxy("", () =>
     createApp({
-      ...db,
-      query: async (sql) => {
+      ...database,
+      query: async () => {
         calls++;
         if (failing) throw new Error("private connection details");
-        // The legacy health response now reads the persisted commission setting.
-        return {
-          rows: sql.startsWith("SELECT commission_rate FROM harbor_settings")
-            ? [{ commission_rate: 5 }]
-            : [],
-        };
       },
     }),
   );

@@ -3731,8 +3731,20 @@ body {
 
 /* Reporting controls retain their labels and allow wide financial tables to scroll. */
 .report-panel { min-width: 0; }
-.reports-grid > .report-panel { grid-column: 1 / -1; }
-.report-tabs { display: flex; flex-wrap: wrap; gap: .5rem; margin: 1rem 0; }
+.report-controls { padding-bottom: 1rem; border-bottom: 1px solid var(--border); margin-bottom: 1rem; }
+.report-toolbar { display: flex; align-items: end; flex-wrap: wrap; gap: .75rem; }
+.report-toolbar label { display: grid; min-width: 0; gap: .25rem; }
+.report-toolbar select { width: 100%; min-width: 0; max-width: 16rem; }
+.report-toolbar :is(select, input, button) { min-height: 42px; }
+.report-more-filters { margin-top: .75rem; }
+.report-panel summary { width: fit-content; color: var(--teal-dark); cursor: pointer; }
+.report-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: .5rem 1.5rem; }
+.report-summary .panel { border: 0; padding: .5rem 0; background: transparent; box-shadow: none; }
+.report-summary .panel > span { color: var(--muted); font-size: .875rem; }
+.report-summary .report-metric { color: var(--navy); font-size: 1.375rem; }
+.report-details { border-top: 1px solid var(--border); margin-top: .75rem; padding-top: .75rem; }
+.report-details > p { margin-block: .75rem; }
+.report-timestamp { margin-top: .75rem; color: var(--muted); font-size: .8125rem; }
 .report-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .75rem; align-items: end; margin: 1rem 0; }
 .report-filters label { display: flex; min-width: 0; flex-direction: column; gap: .25rem; }
 .report-filters input, .report-filters select { min-width: 0; width: 100%; }
@@ -3740,4 +3752,4 @@ body {
 .report-table table { min-width: max-content; width: 100%; }
 .report-metric { display: block; }
 .report-pager { margin: .75rem 0; }
-.report-tabs button:focus-visible, .report-filters :is(button,input,select):focus-visible, .report-pager button:focus-visible { outline: 3px solid #007a78; outline-offset: 2px; }
+.report-panel :is(summary,button,input,select):focus-visible { outline: 3px solid #007a78; outline-offset: 2px; }

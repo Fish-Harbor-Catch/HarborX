@@ -381,9 +381,17 @@ small {
   border-radius: 0;
 }
 .sidebar nav button.active {
-  background: #ffffff12;
+  background: #70c9bd20;
   box-shadow: inset 3px 0 0 #63c7ba;
   color: #fff;
+}
+.sidebar nav button:not(.active):hover {
+  background: #ffffff0e;
+  color: #fff;
+}
+.app-shell .sidebar :is(button, a):focus-visible {
+  outline: 2px solid #9ce1d5;
+  outline-offset: 2px;
 }
 .sidebar nav button.active svg {
   color: #8ad8cd;
@@ -446,16 +454,22 @@ small {
   height: 64px;
   padding: 0 32px;
   gap: 12px;
+  border-bottom: 1px solid var(--border);
 }
 .breadcrumbs {
   font-size: 0.8125rem;
   gap: 12px;
+  min-width: 0;
 }
 .breadcrumb-current {
   font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .topbar-actions {
   gap: 14px;
+  flex-shrink: 0;
 }
 .connection {
   font-size: 0.8125rem;
@@ -464,11 +478,39 @@ small {
   width: 38px;
   height: 38px;
 }
+.app-shell .icon-btn:hover {
+  background: #e9f2f0;
+}
+.app-shell .main-shell :is(button, a, input, select, textarea, summary):focus-visible {
+  outline: 2px solid #087b74;
+  outline-offset: 2px;
+}
+.workspace-skip-link {
+  position: fixed;
+  z-index: 1000;
+  inset-block-start: 12px;
+  inset-inline-start: 12px;
+  padding: 10px 16px;
+  border-radius: 6px;
+  background: #fff;
+  color: #00635e;
+  transform: translateY(calc(-100% - 16px));
+}
+.workspace-skip-link:focus {
+  transform: none;
+}
+.logout-confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
 .main-shell main {
   max-width: 1600px;
   width: 100%;
   margin: 0 auto;
   padding: 24px 32px 0;
+  scroll-margin-top: 64px;
 }
 .demo-ribbon {
   display: flex;
@@ -531,7 +573,7 @@ small {
 }
 .stats-grid.workspace-metrics {
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
+  gap: 14px;
   border: 0;
   overflow: visible;
   background: transparent;
@@ -540,6 +582,17 @@ small {
   border: 1px solid var(--border);
   border-radius: 8px;
   background: #fff;
+  border-inline-start: 3px solid var(--metric-accent, var(--border));
+}
+.workspace-metrics > .stat-card[data-tone="teal"] { --metric-accent: #69b8a7; }
+.workspace-metrics > .stat-card[data-tone="blue"] { --metric-accent: #8aacc7; }
+.workspace-metrics > .stat-card[data-tone="purple"] { --metric-accent: #b2a2ce; }
+.workspace-metrics > .stat-card[data-tone="amber"] { --metric-accent: #d7ac64; }
+.app-shell .table-wrap :is(th, td) {
+  vertical-align: middle;
+}
+.app-shell .table-wrap tbody tr:hover {
+  background-color: #eef6f3;
 }
 .workspace-pagination {
   display: flex;
@@ -646,6 +699,48 @@ small {
 .overview-grid {
   grid-template-columns: minmax(0, 2.2fr) minmax(280px, 1fr);
   gap: 20px;
+}
+.overview-grid.overview-grid-single {
+  grid-template-columns: minmax(0, 1fr);
+}
+.workspace-metrics > .stat-card[data-tone="teal"] > strong,
+.overview-grid .recent-price > strong {
+  color: #006b64;
+}
+.workspace-metrics > .stat-card[data-tone="amber"] > strong {
+  color: #925612;
+}
+.workspace-metrics > .stat-card[data-tone="blue"] > strong {
+  color: #245b86;
+}
+.workspace-metrics > .stat-card[data-tone="purple"] > strong {
+  color: #625281;
+}
+.overview-grid .recent-lot:focus-visible {
+  outline: 2px solid #007a78;
+  outline-offset: -2px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .workspace-metrics > .stat-card {
+    animation: overview-appear 280ms ease-out backwards;
+  }
+  .workspace-metrics > .stat-card:nth-child(2) { animation-delay: 45ms; }
+  .workspace-metrics > .stat-card:nth-child(3) { animation-delay: 90ms; }
+  .workspace-metrics > .stat-card:nth-child(4) { animation-delay: 135ms; }
+  .overview-grid .recent-lots {
+    animation: overview-appear 320ms ease-out backwards;
+  }
+  .overview-grid .recent-lot,
+  .overview-grid .recent-arrow {
+    transition: background-color 160ms ease, transform 160ms ease;
+  }
+  .overview-grid .recent-lot:is(:hover, :focus-visible) .recent-arrow {
+    transform: translateX(4px);
+  }
+}
+@keyframes overview-appear {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 .stage-panel {
   padding: 14px 22px;
@@ -787,6 +882,37 @@ small {
   font-size: 0.875rem;
   line-height: 1.6;
   color: var(--muted);
+}
+.activity-list.activity-list-compact {
+  gap: 0;
+}
+.activity-list-compact .activity-item {
+  padding: 0.625rem 0;
+  border-bottom: 1px solid var(--border);
+}
+.activity-list-compact .activity-item:first-child {
+  padding-top: 0;
+}
+.activity-list-compact .activity-item:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+.activity-list-compact .activity-item > div {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.125rem 0.75rem;
+  padding-top: 0;
+}
+.activity-list-compact .activity-item p {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+.activity-list-compact .activity-item small {
+  grid-column: 2;
+  grid-row: 1;
+  margin: 0;
+  white-space: nowrap;
 }
 .activity-link {
   border-top: 1px solid var(--border);
@@ -1015,6 +1141,49 @@ small {
   font-size: 0.9375rem;
   min-height: 38px;
   margin-inline-start: auto;
+}
+.auctions-screen .filters-bar {
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+.auctions-screen .status-tabs button > span {
+  background: transparent;
+  padding-inline: 2px;
+}
+.auctions-screen .lot-card {
+  box-shadow: none;
+}
+.auctions-screen .lot-catch-photo {
+  height: clamp(110px, 11vw, 170px);
+}
+.auctions-screen .lot-card-status {
+  padding-block: 8px 0;
+  background: transparent;
+  border-bottom: 0;
+}
+.auctions-screen .lot-card-status .lot-grade,
+.auctions-screen .weight-chip {
+  background: transparent;
+  border: none;
+  padding-inline: 0;
+}
+.auctions-screen .lot-body {
+  padding-block: 10px 12px;
+}
+.auctions-screen .lot-meta {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 8px 0 12px;
+}
+.auctions-screen .lot-price strong {
+  font-size: 1.25rem;
+}
+.auctions-screen .lot-bottom {
+  border-top: 0;
+  margin-top: 4px;
+  padding-top: 0;
 }
 .table-wrap {
   border-radius: 6px;
@@ -1542,5 +1711,8 @@ td small {
   }
   .topbar-actions {
     gap: 6px;
+  }
+  .mobile-menu {
+    flex-shrink: 0;
   }
 }

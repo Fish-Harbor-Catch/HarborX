@@ -4,6 +4,9 @@ import { Topbar } from "./Topbar.jsx";
 import { DemoRibbon } from "./DemoRibbon.jsx";
 import { MobileNavigation } from "./MobileNavigation.jsx";
 import PwaStatus from "../../PwaStatus.jsx";
+import { useLanguage } from "../../i18n.jsx";
+import { Button } from "../ui/Button.jsx";
+import { Modal } from "../ui/Modal.jsx";
 
 /**
  * AppShell Layout Component
@@ -44,6 +47,8 @@ export function AppShell({
   className = "",
   ...props
 }) {
+  const { t } = useLanguage();
+  const [confirmLogout, setConfirmLogout] = useState(false);
   const [uncontrolledCollapsed, setUncontrolledCollapsed] = useState(false);
   const isCollapsed =
     controlledCollapsed !== undefined
@@ -63,6 +68,9 @@ export function AppShell({
       className={`app-shell ${isCollapsed ? "sidebar-collapsed" : ""} ${className}`.trim()}
       {...props}
     >
+      <a href="#main-content" className="workspace-skip-link">
+        {t("workspace_skip_content", "Skip to content")}
+      </a>
       <Sidebar
         user={user}
         role={role}
@@ -87,11 +95,11 @@ export function AppShell({
           hasUnreadEvents={hasUnreadEvents}
           onOpenMenu={onOpenSidebar}
           onNavigate={onNavigate}
-          onLogout={onLogout}
+          onLogout={onLogout ? () => setConfirmLogout(true) : undefined}
           isSidebarOpen={isSidebarOpen}
         />
 
-        <main id="main-content">
+        <main id="main-content" tabIndex={-1}>
           {demo && (
             <DemoRibbon
               role={role}
@@ -104,6 +112,27 @@ export function AppShell({
         </main>
 
         {modals}
+        {confirmLogout && (
+          <Modal
+            title={t("logout_confirm_title", "Sign out?")}
+            onClose={() => setConfirmLogout(false)}
+            footer={
+              <div className="logout-confirm-actions">
+                <Button variant="secondary" onClick={() => setConfirmLogout(false)}>
+                  {t("action_cancel", "Cancel")}
+                </Button>
+                <Button onClick={() => {
+                  setConfirmLogout(false);
+                  onLogout();
+                }}>
+                  {t("topbar_sign_out", "Sign out")}
+                </Button>
+              </div>
+            }
+          >
+            <p>{t("logout_confirm_message", "You’ll need to sign in again to use your workspace.")}</p>
+          </Modal>
+        )}
 
         {showPwaStatus && (pwaStatusComponent || <PwaStatus quiet />)}
       </div>

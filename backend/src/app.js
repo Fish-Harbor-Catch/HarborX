@@ -9,6 +9,13 @@ import { pageSeo, routeHtml } from "./seo-policy.js";
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { z, ZodError } from "zod";
+import {
+  and, desc, DrizzleQueryError, eq, getTableColumns, gt, notInArray, or, sql,
+} from "drizzle-orm";
+import {
+  auditEvents, authSessions, bids, harborSettings, lots, paymentCorrections,
+  paymentDeadlineExtensions, payments, users,
+} from "./schema.js";
 import { hashPassword, checkPassword, publicUser } from "./security.js";
 import { reconstructPaymentHistory } from "./payment-overdue-history.js";
 import { financialReport } from "./reports.js";
@@ -32,6 +39,21 @@ const catchPhoto = z.object({
     .max(Math.ceil(maxPhotoBytes / 3) * 4),
 });
 const catchJson = express.json({ limit: "7mb" });
+const databaseNow = sql`now()`;
+const { password_hash: _passwordHash, ...publicUserColumns } = getTableColumns(users);
+const auditSummary = {
+  action: auditEvents.action,
+  detail: auditEvents.detail,
+  created_at: auditEvents.created_at,
+};
+const financialAuditActions = ["Payment recorded", "Payment corrected", "Payment deadline extended"];
+const paymentSummary = {
+  id: payments.id,
+  lot_id: payments.lot_id,
+  amount: payments.amount,
+  reference: payments.reference,
+  method: payments.method,
+};
 const money = z.coerce
   .number()
   .positive()
@@ -61,7 +83,6 @@ const catchSchema = z.object({
     "Mirissa",
     "Trincomalee",
     "Beruwala",
-    "Other",
   ]),
   boat_name: z.string().trim().min(2).max(100),
   arrival_at: z.iso.datetime(),
@@ -80,6 +101,12 @@ export function createApp(
   } = {},
 ) {
   const app = express();
+  const correctionColumns = {
+    ...getTableColumns(paymentCorrections),
+    // Match the JSON representation previously returned by each driver.
+    sequence_no: sql`${paymentCorrections.sequence_no}::text`
+      .mapWith(db.kind === "embedded-postgresql" ? Number : String),
+  };
   configureProxyTrust(app);
   const production = process.env.NODE_ENV === "production";
   const previewEnabled = !production && (testing || ["development", "test"].includes(process.env.NODE_ENV)) && monitoringPreview === "true";
@@ -228,9 +255,11 @@ export function createApp(
       throw new HttpError(401, "Your session expired. Please log in again.");
     }
     fail(typeof payload.sub !== "string" || !uuid.safeParse(payload.sub).success || typeof payload.sid !== "string" || !uuid.safeParse(payload.sid).success, 401, "Your session expired. Please log in again.");
-    const {
-      rows: [u],
-    } = await db.query("SELECT u.* FROM users u JOIN auth_sessions s ON s.user_id=u.id WHERE u.id=$1 AND s.id=$2 AND s.expires_at > NOW()", [payload.sub, payload.sid]);
+    const [u] = await db.withOrm((orm) =>
+      orm.select(publicUserColumns).from(users)
+        .innerJoin(authSessions, eq(authSessions.user_id, users.id))
+        .where(and(eq(users.id, payload.sub), eq(authSessions.id, payload.sid), gt(authSessions.expires_at, databaseNow))),
+    );
     fail(!u || !u.active, 401, "This account is unavailable.");
     req.user = publicUser(u);
     req.sessionId = payload.sid;
@@ -246,6 +275,10 @@ export function createApp(
     req.user.role === "admin" && req.user.auction_operator
       ? next()
       : next(new HttpError(403, "Auction officer permission required."));
+  const approvedSeller = (req, res, next) =>
+    req.user.role === "seller" && req.user.verification_status === "verified"
+      ? next()
+      : next(new HttpError(403, "An admin must approve your seller account before you can submit or edit catches."));
   const setSession = (res, user, sid) =>
     res.cookie(
       "harborx_session",
@@ -263,26 +296,29 @@ export function createApp(
     );
   const createSession = async (client, userId) => {
     const sid = randomUUID();
-    await client.query("INSERT INTO auth_sessions(id,user_id,expires_at) VALUES($1,$2,$3)", [sid, userId, new Date(Date.now() + 12 * 3600000).toISOString()]);
+    await client.withOrm((orm) => orm.insert(authSessions).values({
+      id: sid,
+      user_id: userId,
+      expires_at: new Date(Date.now() + 12 * 3600000),
+    }));
     return sid;
   };
   const audit = (c, lot, actor, action, detail) =>
-    c.query(
-      "INSERT INTO audit_events(id,lot_id,actor_id,action,detail) VALUES($1,$2,$3,$4,$5)",
-      [randomUUID(), lot, actor, action, detail],
-    );
-  const getCommissionRate = async (c) => {
-    await c.query("INSERT INTO harbor_settings(id,commission_rate) VALUES (1,$1) ON CONFLICT (id) DO NOTHING", [commissionRate]);
-    return (await c.query("SELECT commission_rate FROM harbor_settings WHERE id=1")).rows[0].commission_rate;
-  };
+    c.withOrm((orm) => orm.insert(auditEvents).values({
+      id: randomUUID(), lot_id: lot, actor_id: actor, action, detail,
+    }));
+  const getCommissionRate = (c) => c.withOrm(async (orm) => {
+    await orm.insert(harborSettings).values({ id: 1, commission_rate: commissionRate })
+      .onConflictDoNothing({ target: harborSettings.id });
+    const [settings] = await orm.select({ commission_rate: harborSettings.commission_rate })
+      .from(harborSettings).where(eq(harborSettings.id, 1));
+    return settings.commission_rate;
+  });
   const getLot = async (c, id, lock = false) => {
     uuid.parse(id);
-    const {
-      rows: [lot],
-    } = await c.query(
-      `SELECT * FROM lots WHERE id=$1${lock ? " FOR UPDATE" : ""}`,
-      [id],
-    );
+    const [lot] = lock
+      ? (await c.query("SELECT * FROM lots WHERE id=$1 FOR UPDATE", [id])).rows
+      : await c.withOrm((orm) => orm.select().from(lots).where(eq(lots.id, id)));
     fail(!lot, 404, "Auction lot not found.");
     return lot;
   };
@@ -371,8 +407,12 @@ export function createApp(
     fail(typeof rate !== "number" || !Number.isFinite(rate) || rate < 0 || rate > 100 || !/^\d+(?:\.\d{1,2})?$/.test(String(rate)), 400, "Commission rate must be between 0 and 100 with at most two decimal places.");
     await db.transaction(async (c) => {
       await getCommissionRate(c);
-      const previous = (await c.query("SELECT commission_rate FROM harbor_settings WHERE id=1 FOR UPDATE")).rows[0].commission_rate;
-      await c.query("UPDATE harbor_settings SET commission_rate=$1 WHERE id=1", [rate]);
+      const previous = await c.withOrm(async (orm) => {
+        const [settings] = await orm.select({ commission_rate: harborSettings.commission_rate })
+          .from(harborSettings).where(eq(harborSettings.id, 1)).for("update");
+        await orm.update(harborSettings).set({ commission_rate: rate }).where(eq(harborSettings.id, 1));
+        return settings.commission_rate;
+      });
       await audit(c, null, req.user.id, "Commission rate changed", `${previous} -> ${rate.toFixed(2)}`);
     });
     res.json({ commission_rate: rate });
@@ -394,23 +434,18 @@ export function createApp(
           boat_name: z.string().max(100).default(""),
         })
         .parse(req.body);
-      const {
-        rows: [u],
-      } = await db.query(
-       "INSERT INTO users(id,name,email,password_hash,role,phone,boat_name,verified,verification_status) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *",
-        [
-          randomUUID(),
-          data.name,
-          data.email,
-          hashPassword(data.password),
-          data.role,
-          data.phone,
-          data.boat_name,
-          data.role === "seller",
-          data.role === "seller" ? "verified" : "pending",
-        ],
-      );
-      const sid = await createSession(db, u.id);
+      const { u, sid } = await db.transaction(async (c) => {
+        const [u] = await c.withOrm((orm) => orm.insert(users).values({
+          id: randomUUID(),
+          name: data.name,
+          email: data.email,
+          password_hash: hashPassword(data.password),
+          role: data.role,
+          phone: data.phone,
+          boat_name: data.boat_name,
+        }).returning(publicUserColumns));
+        return { u, sid: await createSession(c, u.id) };
+      });
       setSession(res, u, sid);
       res.status(201).json({ user: publicUser(u) });
     }),
@@ -426,7 +461,9 @@ export function createApp(
         })
         .parse(req.body);
       const { u, sid } = await db.transaction(async (c) => {
-        const { rows: [u] } = await c.query("SELECT * FROM users WHERE email=$1 FOR UPDATE", [email]);
+        const [u] = await c.withOrm((orm) =>
+          orm.select().from(users).where(eq(users.email, email)).for("update"),
+        );
         const passwordMatches = checkPassword(password, u?.password_hash || dummyPasswordHash);
         fail(!u || !u.active || !passwordMatches, 401, "Incorrect email or password.");
         return { u, sid: await createSession(c, u.id) };
@@ -436,7 +473,9 @@ export function createApp(
     }),
   );
   app.post("/api/auth/logout", session, route(async (req, res) => {
-    await db.query("DELETE FROM auth_sessions WHERE id=$1 AND user_id=$2", [req.sessionId, req.user.id]);
+    await db.withOrm((orm) => orm.delete(authSessions).where(and(
+      eq(authSessions.id, req.sessionId), eq(authSessions.user_id, req.user.id),
+    )));
     res.clearCookie("harborx_session", {
       path: "/",
       httpOnly: true,
@@ -451,13 +490,23 @@ export function createApp(
       new_password: z.string().min(12).max(128),
     }).strict().parse(req.body);
     const sid = await db.transaction(async (c) => {
-      const { rows: [u] } = await c.query("SELECT * FROM users WHERE id=$1 FOR UPDATE", [req.user.id]);
-      const { rows: [activeSession] } = await c.query("SELECT id FROM auth_sessions WHERE id=$1 AND user_id=$2 AND expires_at > NOW()", [req.sessionId, req.user.id]);
+      const [u] = await c.withOrm((orm) =>
+        orm.select().from(users).where(eq(users.id, req.user.id)).for("update"),
+      );
+      const [activeSession] = await c.withOrm((orm) =>
+        orm.select({ id: authSessions.id }).from(authSessions).where(and(
+          eq(authSessions.id, req.sessionId),
+          eq(authSessions.user_id, req.user.id),
+          gt(authSessions.expires_at, databaseNow),
+        )),
+      );
       fail(!u || !u.active || !activeSession, 401, "Your session expired. Please log in again.");
       fail(!checkPassword(current_password, u.password_hash), 403, "Current password is incorrect.");
       fail(checkPassword(new_password, u.password_hash), 400, "New password must be different.");
-      await c.query("UPDATE users SET password_hash=$1 WHERE id=$2", [hashPassword(new_password), u.id]);
-      await c.query("DELETE FROM auth_sessions WHERE user_id=$1", [u.id]);
+      await c.withOrm(async (orm) => {
+        await orm.update(users).set({ password_hash: hashPassword(new_password) }).where(eq(users.id, u.id));
+        await orm.delete(authSessions).where(eq(authSessions.user_id, u.id));
+      });
       return createSession(c, u.id);
     });
     setSession(res, req.user, sid);
@@ -475,11 +524,8 @@ export function createApp(
           boat_name: z.string().max(100),
         })
         .parse(req.body);
-      const {
-        rows: [u],
-      } = await db.query(
-        "UPDATE users SET name=$1,phone=$2,boat_name=$3 WHERE id=$4 RETURNING *",
-        [d.name, d.phone, d.boat_name, req.user.id],
+      const [u] = await db.withOrm((orm) =>
+        orm.update(users).set(d).where(eq(users.id, req.user.id)).returning(publicUserColumns),
       );
       res.json({ user: publicUser(u) });
     }),
@@ -506,16 +552,24 @@ export function createApp(
       fail(!l, 404, "Lot not found.");
       requireVisible(l, req.user);
       // Buyers see bid amounts and their own identity; other bidder identities are private.
-      const { rows: bids } = await db.query(
-        `SELECT b.id,b.amount,b.round,b.created_at,CASE WHEN $2::text='admin' OR b.buyer_id=$3 THEN u.name ELSE 'Verified buyer' END AS buyer_name,(b.buyer_id=$3) AS is_mine FROM bids b JOIN users u ON u.id=b.buyer_id WHERE b.lot_id=$1 ORDER BY b.created_at DESC,b.amount DESC`,
-        [id, req.user.role, req.user.id],
-      );
+      const ownBid = eq(bids.buyer_id, req.user.id);
+      const bidRows = await db.withOrm((orm) => orm.select({
+        id: bids.id,
+        amount: bids.amount,
+        round: bids.round,
+        created_at: bids.created_at,
+        buyer_name: req.user.role === "admin"
+          ? users.name
+          : sql`case when ${ownBid} then ${users.name} else 'Verified buyer' end`,
+        is_mine: ownBid,
+      }).from(bids).innerJoin(users, eq(users.id, bids.buyer_id))
+        .where(eq(bids.lot_id, id)).orderBy(desc(bids.created_at), desc(bids.amount)));
       const financialAccess = req.user.role === "admin" || l.seller_id === req.user.id || l.winner_id === req.user.id;
-      const { rows: events } = await db.query(
-        "SELECT action,detail,created_at FROM audit_events WHERE lot_id=$1 AND ($2::boolean OR action NOT IN ('Payment recorded','Payment corrected','Payment deadline extended')) ORDER BY created_at DESC LIMIT 30",
-        [id, financialAccess],
-      );
-      res.json({ lot: visibleLot(l, req.user), bids, events });
+      const events = await db.withOrm((orm) => orm.select(auditSummary).from(auditEvents).where(and(
+        eq(auditEvents.lot_id, id),
+        financialAccess ? undefined : notInArray(auditEvents.action, financialAuditActions),
+      )).orderBy(desc(auditEvents.created_at)).limit(30));
+      res.json({ lot: visibleLot(l, req.user), bids: bidRows, events });
     }),
   );
   app.get(
@@ -539,18 +593,18 @@ export function createApp(
   app.post(
     "/api/lots",
     session,
-    roles("seller"),
+    approvedSeller,
     catchJson,
     route(async (req, res) => {
-      const d = catchSchema.parse(req.body);
+      const { photo, ...catchDetails } = catchSchema.parse(req.body);
       const id = req.body.client_id
         ? uuid.parse(req.body.client_id)
         : randomUUID();
       const result = await db.transaction(async (c) => {
         // Offline retries reuse client_id, so a lost response cannot create a second lot.
-        const {
-          rows: [existing],
-        } = await c.query("SELECT * FROM lots WHERE id=$1", [id]);
+        const [existing] = await c.withOrm((orm) =>
+          orm.select().from(lots).where(eq(lots.id, id)),
+        );
         if (existing) {
           fail(
             existing.seller_id !== req.user.id,
@@ -560,27 +614,10 @@ export function createApp(
           return { lot: existing, duplicate: true };
         }
         const code = `HX-${randomUUID().slice(0, 8).toUpperCase()}`;
-        const {
-          rows: [lot],
-        } = await c.query(
-          "INSERT INTO lots(id,code,seller_id,species,grade,weight,base_price,min_increment,harbor,boat_name,arrival_at,notes,image_key) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *",
-          [
-            id,
-            code,
-            req.user.id,
-            d.species,
-            d.grade,
-            d.weight,
-            d.base_price,
-            d.min_increment,
-            d.harbor,
-            d.boat_name,
-            d.arrival_at,
-            d.notes,
-            d.image_key,
-          ],
-        );
-        if (d.photo) await savePhoto(c, id, d.photo);
+        const [lot] = await c.withOrm((orm) => orm.insert(lots).values({
+          ...catchDetails, id, code, seller_id: req.user.id,
+        }).returning());
+        if (photo) await savePhoto(c, id, photo);
         await audit(
           c,
           id,
@@ -596,10 +633,10 @@ export function createApp(
   app.patch(
     "/api/lots/:id",
     session,
-    roles("seller"),
+    approvedSeller,
     catchJson,
     route(async (req, res) => {
-      const d = catchSchema.parse(req.body);
+      const { photo, ...catchDetails } = catchSchema.parse(req.body);
       const lot = await db.transaction(async (c) => {
         const l = await getLot(c, req.params.id, true);
         fail(
@@ -612,25 +649,10 @@ export function createApp(
           409,
           "Only catches awaiting review can be edited.",
         );
-        const {
-          rows: [updated],
-        } = await c.query(
-          "UPDATE lots SET species=$1,grade=$2,weight=$3,base_price=$4,min_increment=$5,harbor=$6,boat_name=$7,arrival_at=$8,notes=$9,image_key=$10 WHERE id=$11 RETURNING *",
-          [
-            d.species,
-            d.grade,
-            d.weight,
-            d.base_price,
-            d.min_increment,
-            d.harbor,
-            d.boat_name,
-            d.arrival_at,
-            d.notes,
-            d.image_key,
-            l.id,
-          ],
+        const [updated] = await c.withOrm((orm) =>
+          orm.update(lots).set(catchDetails).where(eq(lots.id, l.id)).returning(),
         );
-        await savePhoto(c, l.id, d.photo);
+        await savePhoto(c, l.id, photo);
         await audit(
           c,
           l.id,
@@ -658,12 +680,9 @@ export function createApp(
         .parse(req.body);
       const result = await db.transaction(async (c) => {
         const l = await getLot(c, req.params.id, true);
-        const {
-          rows: [previous],
-        } = await c.query(
-          "SELECT * FROM bids WHERE buyer_id=$1 AND request_key=$2",
-          [req.user.id, request_key],
-        );
+        const [previous] = await c.withOrm((orm) => orm.select().from(bids).where(and(
+          eq(bids.buyer_id, req.user.id), eq(bids.request_key, request_key),
+        )));
         if (previous) {
           fail(
             previous.lot_id !== l.id || Number(previous.amount) !== amount,
@@ -695,16 +714,11 @@ export function createApp(
           409,
           `The minimum accepted bid is LKR ${minimum.toFixed(2)} per kg. Refresh the auction and try again.`,
         );
-        const {
-          rows: [bid],
-        } = await c.query(
-          "INSERT INTO bids(id,lot_id,buyer_id,amount,round,request_key) VALUES($1,$2,$3,$4,$5,$6) RETURNING *",
-          [randomUUID(), l.id, req.user.id, amount, l.round, request_key],
-        );
-        await c.query(
-          "UPDATE lots SET highest_bid=$1,highest_buyer_id=$2 WHERE id=$3",
-          [amount, req.user.id, l.id],
-        );
+        const [bid] = await c.withOrm((orm) => orm.insert(bids).values({
+          id: randomUUID(), lot_id: l.id, buyer_id: req.user.id, amount, round: l.round, request_key,
+        }).returning());
+        await c.withOrm((orm) => orm.update(lots)
+          .set({ highest_bid: amount, highest_buyer_id: req.user.id }).where(eq(lots.id, l.id)));
         return { bid };
       });
       res.status(result.duplicate ? 200 : 201).json(result);
@@ -715,10 +729,17 @@ export function createApp(
     session,
     roles("buyer"),
     route(async (req, res) => {
-      const { rows } = await db.query(
-        "SELECT b.*,l.code,l.species,l.status,l.highest_bid,l.winner_id,CASE WHEN l.highest_buyer_id=$1 THEN l.highest_buyer_id ELSE NULL END AS highest_buyer_id,l.round_ends_at FROM bids b JOIN lots l ON l.id=b.lot_id WHERE b.buyer_id=$1 ORDER BY b.created_at DESC",
-        [req.user.id],
-      );
+      const rows = await db.withOrm((orm) => orm.select({
+        ...getTableColumns(bids),
+        code: lots.code,
+        species: lots.species,
+        status: lots.status,
+        highest_bid: lots.highest_bid,
+        winner_id: lots.winner_id,
+        highest_buyer_id: sql`case when ${eq(lots.highest_buyer_id, req.user.id)} then ${lots.highest_buyer_id} end`,
+        round_ends_at: lots.round_ends_at,
+      }).from(bids).innerJoin(lots, eq(lots.id, bids.lot_id))
+        .where(eq(bids.buyer_id, req.user.id)).orderBy(desc(bids.created_at)));
       res.json({ bids: rows });
     }),
   );
@@ -734,7 +755,7 @@ export function createApp(
           409,
           "Only pending catches can be published.",
         );
-        await c.query("UPDATE lots SET status='scheduled' WHERE id=$1", [l.id]);
+        await c.withOrm((orm) => orm.update(lots).set({ status: "scheduled" }).where(eq(lots.id, l.id)));
         await audit(
           c,
           l.id,
@@ -761,10 +782,8 @@ export function createApp(
           409,
           "Only pending catches can be rejected.",
         );
-        await c.query(
-          "UPDATE lots SET status='rejected',cancel_reason=$1 WHERE id=$2",
-          [reason, l.id],
-        );
+        await c.withOrm((orm) => orm.update(lots)
+          .set({ status: "rejected", cancel_reason: reason }).where(eq(lots.id, l.id)));
         await audit(c, l.id, req.user.id, "Catch rejected", reason);
       });
       res.json({ ok: true });
@@ -797,10 +816,8 @@ export function createApp(
           409,
           "End the current round before starting another.",
         );
-        await c.query(
-          "UPDATE lots SET status='live',round=round+1,round_ends_at=$1 WHERE id=$2",
-          [new Date(Date.now() + minutes * 60000).toISOString(), l.id],
-        );
+        await c.withOrm((orm) => orm.update(lots)
+          .set({ status: "live", round: l.round + 1, round_ends_at: new Date(Date.now() + minutes * 60000) }).where(eq(lots.id, l.id)));
         await audit(
           c,
           l.id,
@@ -820,9 +837,7 @@ export function createApp(
       await db.transaction(async (c) => {
         const l = await getLot(c, req.params.id, true);
         fail(l.status !== "live", 409, "No active round.");
-        await c.query("UPDATE lots SET round_ends_at=NOW() WHERE id=$1", [
-          l.id,
-        ]);
+        await c.withOrm((orm) => orm.update(lots).set({ round_ends_at: databaseNow }).where(eq(lots.id, l.id)));
         await audit(
           c,
           l.id,
@@ -861,10 +876,8 @@ export function createApp(
           409,
           "Weight differs from the advertised weight. Cancel and relist the lot so buyers can bid on the corrected quantity.",
         );
-        await c.query(
-          "UPDATE lots SET arrived=TRUE,actual_weight=$1 WHERE id=$2",
-          [actual_weight, l.id],
-        );
+        await c.withOrm((orm) => orm.update(lots)
+          .set({ arrived: true, actual_weight }).where(eq(lots.id, l.id)));
         await audit(
           c,
           l.id,
@@ -899,10 +912,8 @@ export function createApp(
           "End the current bidding round before closing.",
         );
         if (l.highest_bid === null) {
-          await c.query(
-            "UPDATE lots SET status='unsold',closed_at=NOW(),round_ends_at=NULL WHERE id=$1",
-            [l.id],
-          );
+          await c.withOrm((orm) => orm.update(lots)
+            .set({ status: "unsold", closed_at: databaseNow, round_ends_at: null }).where(eq(lots.id, l.id)));
           await audit(
             c,
             l.id,
@@ -917,15 +928,18 @@ export function createApp(
           "SELECT gross AS total, ROUND(gross * $3::numeric / 100, 2) AS commission FROM (SELECT ROUND($1::numeric * $2::numeric, 2) AS gross) sale",
           [l.actual_weight, l.highest_bid, currentRate],
         );
-        await c.query(
-          "UPDATE lots SET status='closed',winner_id=highest_buyer_id,final_price=$1,commission=$2,commission_rate=$3,payment_due_at=NOW() + INTERVAL '2 hours',original_payment_due_at=NOW() + INTERVAL '2 hours',closed_at=NOW(),round_ends_at=NULL WHERE id=$4",
-          [
-            total,
-            commission,
-            currentRate,
-            l.id,
-          ],
-        );
+        const paymentDeadline = sql`now() + interval '2 hours'`;
+        await c.withOrm((orm) => orm.update(lots).set({
+          status: "closed",
+          winner_id: l.highest_buyer_id,
+          final_price: total,
+          commission,
+          commission_rate: currentRate,
+          payment_due_at: paymentDeadline,
+          original_payment_due_at: paymentDeadline,
+          closed_at: databaseNow,
+          round_ends_at: null,
+        }).where(eq(lots.id, l.id)));
         await audit(
           c,
           l.id,
@@ -959,10 +973,8 @@ export function createApp(
             "Sellers may only withdraw their own pending catches. Ask the manager to cancel a published lot.",
           );
         else fail(!req.user.auction_operator, 403, "Auction officer permission required.");
-        await c.query(
-          "UPDATE lots SET status='cancelled',cancel_reason=$1,round_ends_at=NULL WHERE id=$2",
-          [reason, l.id],
-        );
+        await c.withOrm((orm) => orm.update(lots)
+          .set({ status: "cancelled", cancel_reason: reason, round_ends_at: null }).where(eq(lots.id, l.id)));
         await audit(c, l.id, req.user.id, "Lot cancelled", reason);
       });
       res.json({ ok: true });
@@ -999,11 +1011,31 @@ export function createApp(
       );
       const { rows: [invoice] } = await c.query(`${lotQuery} WHERE l.id=$1`, [l.id]);
       const financials = decorate(invoice);
-      const { rows: corrections } = await c.query("SELECT pc.id,pc.payment_id,pc.previous_amount,pc.corrected_amount,pc.reason,pc.created_at,u.name AS recorded_by FROM payment_corrections pc JOIN payments p ON p.id=pc.payment_id JOIN users u ON u.id=pc.actor_id WHERE p.lot_id=$1 ORDER BY pc.sequence_no", [l.id]);
-      const extensions = req.user.role === "admin" ? (await c.query("SELECT * FROM payment_deadline_extensions WHERE lot_id=$1 ORDER BY created_at,id", [l.id])).rows : undefined;
+      const corrections = await c.withOrm((orm) => orm.select({
+        id: paymentCorrections.id,
+        payment_id: paymentCorrections.payment_id,
+        previous_amount: paymentCorrections.previous_amount,
+        corrected_amount: paymentCorrections.corrected_amount,
+        reason: paymentCorrections.reason,
+        created_at: paymentCorrections.created_at,
+        recorded_by: users.name,
+      }).from(paymentCorrections)
+        .innerJoin(payments, eq(payments.id, paymentCorrections.payment_id))
+        .innerJoin(users, eq(users.id, paymentCorrections.actor_id))
+        .where(eq(payments.lot_id, l.id)).orderBy(paymentCorrections.sequence_no));
+      const listExtensions = (columns) => c.withOrm((orm) => orm.select(columns).from(paymentDeadlineExtensions)
+        .where(eq(paymentDeadlineExtensions.lot_id, l.id))
+        .orderBy(paymentDeadlineExtensions.created_at, paymentDeadlineExtensions.id));
+      const extensions = req.user.role === "admin" ? await listExtensions() : undefined;
       let historical;
       if (previewEnabled) {
-        const historyExtensions = extensions || (await c.query("SELECT id,lot_id,created_at,previous_deadline,new_deadline FROM payment_deadline_extensions WHERE lot_id=$1 ORDER BY created_at,id", [l.id])).rows;
+        const historyExtensions = extensions || await listExtensions({
+          id: paymentDeadlineExtensions.id,
+          lot_id: paymentDeadlineExtensions.lot_id,
+          created_at: paymentDeadlineExtensions.created_at,
+          previous_deadline: paymentDeadlineExtensions.previous_deadline,
+          new_deadline: paymentDeadlineExtensions.new_deadline,
+        });
         const { rows: [{ server_time }] } = await c.query("SELECT NOW() AS server_time");
         historical = reconstructPaymentHistory({ gross: l.final_price, originalDeadline: l.original_payment_due_at, effectiveDeadline: l.payment_due_at, effectivePaid: financials.paid_amount, closedAt: l.closed_at, lotId: l.id, payments: rows, corrections, extensions: historyExtensions, now: server_time });
       }
@@ -1030,7 +1062,8 @@ export function createApp(
     const result = await db.transaction(async (c) => {
       const lot = await getLot(c, req.params.id, true);
       const lookup = async () => {
-        const { rows: [row] } = await c.query("SELECT * FROM payment_deadline_extensions WHERE request_key=$1", [data.request_key]);
+        const [row] = await c.withOrm((orm) => orm.select().from(paymentDeadlineExtensions)
+          .where(eq(paymentDeadlineExtensions.request_key, data.request_key)));
         if (!row) return null;
         fail(row.lot_id !== lot.id || new Date(row.new_deadline).getTime() !== new Date(data.payment_deadline).getTime() || row.reason !== data.reason, 409, "Extension request key already used with different data.");
         return row;
@@ -1039,9 +1072,18 @@ export function createApp(
       if (existing) return { extension: existing, duplicate: true };
       const { rows: [state] } = await c.query(`SELECT ${effectivePaid} < COALESCE(l.final_price,0) AS outstanding, $2::timestamptz > l.payment_due_at AND $2::timestamptz > NOW() AS valid_deadline FROM lots l WHERE l.id=$1`, [lot.id, data.payment_deadline]);
       fail(lot.status !== "closed" || !lot.winner_id || !lot.payment_due_at || !state.outstanding || !state.valid_deadline, 409, "Invoice or deadline is not eligible for extension.");
-      const { rows: [extension] } = await c.query("INSERT INTO payment_deadline_extensions(id,lot_id,previous_deadline,new_deadline,reason,actor_id,request_key) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(request_key) DO NOTHING RETURNING *", [randomUUID(), lot.id, lot.payment_due_at, data.payment_deadline, data.reason, req.user.id, data.request_key]);
+      const [extension] = await c.withOrm((orm) => orm.insert(paymentDeadlineExtensions).values({
+        id: randomUUID(),
+        lot_id: lot.id,
+        previous_deadline: lot.payment_due_at,
+        new_deadline: data.payment_deadline,
+        reason: data.reason,
+        actor_id: req.user.id,
+        request_key: data.request_key,
+      }).onConflictDoNothing({ target: paymentDeadlineExtensions.request_key }).returning());
       if (!extension) return { extension: await lookup(), duplicate: true };
-      await c.query("UPDATE lots SET payment_due_at=$1 WHERE id=$2", [data.payment_deadline, lot.id]);
+      await c.withOrm((orm) => orm.update(lots)
+        .set({ payment_due_at: data.payment_deadline }).where(eq(lots.id, lot.id)));
       await audit(c, lot.id, req.user.id, "Payment deadline extended", `${lot.payment_due_at} -> ${data.payment_deadline}; ${data.reason}`);
       return { extension, duplicate: false };
     });
@@ -1060,7 +1102,8 @@ export function createApp(
         fail(l.status !== "closed", 409, "Payments require a completed sale.");
         const checkExisting = async () => {
           if (!request_key) return null;
-          const { rows: [existing] } = await c.query("SELECT id,lot_id,amount,reference,method FROM payments WHERE request_key=$1", [request_key]);
+          const [existing] = await c.withOrm((orm) => orm.select(paymentSummary).from(payments)
+            .where(eq(payments.request_key, request_key)));
           if (!existing) return null;
           fail(existing.lot_id !== l.id || Number(existing.amount) !== amount || existing.reference !== reference || existing.method !== method, 409, "Payment request key already used with different data.");
           return existing;
@@ -1082,10 +1125,9 @@ export function createApp(
           409,
           "This payment exceeds the outstanding balance.",
         );
-        const { rows: [payment] } = await c.query(
-          "INSERT INTO payments(id,lot_id,amount,reference,recorded_by,method,request_key) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (request_key) DO NOTHING RETURNING id,lot_id,amount,reference,method",
-          [randomUUID(), l.id, amount, reference, req.user.id, method, request_key || null],
-        );
+        const [payment] = await c.withOrm((orm) => orm.insert(payments).values({
+          id: randomUUID(), lot_id: l.id, amount, reference, recorded_by: req.user.id, method, request_key,
+        }).onConflictDoNothing({ target: payments.request_key }).returning(paymentSummary));
         if (!payment) return { payment: await checkExisting(), duplicate: true };
         await audit(
           c,
@@ -1107,10 +1149,13 @@ export function createApp(
     const paymentId = uuid.parse(req.params.paymentId);
     const result = await db.transaction(async (c) => {
       const l = await getLot(c, req.params.id, true);
-      const { rows: [payment] } = await c.query("SELECT * FROM payments WHERE id=$1 AND lot_id=$2", [paymentId, l.id]);
+      const [payment] = await c.withOrm((orm) => orm.select().from(payments).where(and(
+        eq(payments.id, paymentId), eq(payments.lot_id, l.id),
+      )));
       fail(!payment, 404, "Payment not found.");
       const lookup = async () => {
-        const { rows: [prior] } = await c.query("SELECT * FROM payment_corrections WHERE request_key=$1", [request_key]);
+        const [prior] = await c.withOrm((orm) => orm.select(correctionColumns).from(paymentCorrections)
+          .where(eq(paymentCorrections.request_key, request_key)));
         if (!prior) return null;
         fail(prior.payment_id !== paymentId || Number(prior.corrected_amount) !== corrected_amount || prior.reason !== reason, 409, "Correction request key already used with different data.");
         return prior;
@@ -1120,7 +1165,15 @@ export function createApp(
       const { rows: [calc] } = await c.query(`SELECT COALESCE((SELECT corrected_amount FROM payment_corrections WHERE payment_id=$2 ORDER BY sequence_no DESC LIMIT 1),$3::numeric) AS previous, ${effectivePaid} AS paid FROM lots l WHERE l.id=$1`, [l.id, paymentId, payment.amount]);
       const { rows: [validation] } = await c.query("SELECT $1::numeric = $2::numeric AS unchanged, $3::numeric - $1::numeric + $2::numeric > $4::numeric AS exceeds", [calc.previous, corrected_amount, calc.paid, l.final_price]);
       fail(validation.unchanged || validation.exceeds, 409, "Correction is unchanged or exceeds the outstanding balance.");
-      const { rows: [correction] } = await c.query("INSERT INTO payment_corrections(id,payment_id,previous_amount,corrected_amount,reason,actor_id,request_key) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(request_key) DO NOTHING RETURNING *", [randomUUID(), paymentId, calc.previous, corrected_amount, reason, req.user.id, request_key]);
+      const [correction] = await c.withOrm((orm) => orm.insert(paymentCorrections).values({
+        id: randomUUID(),
+        payment_id: paymentId,
+        previous_amount: calc.previous,
+        corrected_amount,
+        reason,
+        actor_id: req.user.id,
+        request_key,
+      }).onConflictDoNothing({ target: paymentCorrections.request_key }).returning(correctionColumns));
       if (!correction) return { correction: await lookup(), duplicate: true };
       await audit(c, l.id, req.user.id, "Payment corrected", `Payment ${paymentId}: ${calc.previous} -> ${corrected_amount.toFixed(2)}; ${reason}`);
       return { correction, duplicate: false };
@@ -1132,8 +1185,8 @@ export function createApp(
     session,
     roles("admin"),
     route(async (req, res) => {
-      const { rows } = await db.query(
-        "SELECT id,name,email,phone,role,auction_operator,verified,verification_status,active,boat_name,created_at FROM users ORDER BY created_at DESC",
+      const rows = await db.withOrm((orm) =>
+        orm.select(publicUserColumns).from(users).orderBy(desc(users.created_at)),
       );
       res.json({ users: rows });
     }),
@@ -1175,11 +1228,8 @@ export function createApp(
     );
 
     await db.transaction(async (c) => {
-      const {
-        rows: [u],
-      } = await c.query(
-        "SELECT * FROM users WHERE id=$1 FOR UPDATE",
-        [id],
+      const [u] = await c.withOrm((orm) =>
+        orm.select(publicUserColumns).from(users).where(eq(users.id, id)).for("update"),
       );
 
       fail(!u, 404, "User not found.");
@@ -1188,14 +1238,6 @@ export function createApp(
         u.role === "admin",
         403,
         "Admin accounts are managed through the provisioning script.",
-      );
-
-      fail(
-        u.role !== "buyer" &&
-          (d.verification_status !== undefined ||
-            d.verified !== undefined),
-        400,
-        "Only buyer verification can be changed.",
       );
 
       const status =
@@ -1208,10 +1250,9 @@ export function createApp(
 
       const active = d.active ?? u.active;
 
-      await c.query(
-        "UPDATE users SET verified=$1,verification_status=$2,active=$3 WHERE id=$4",
-        [status === "verified", status, active, id],
-      );
+      await c.withOrm((orm) => orm.update(users).set({
+        verified: status === "verified", verification_status: status, active,
+      }).where(eq(users.id, id)));
 
       await audit(
         c,
@@ -1229,10 +1270,14 @@ export function createApp(
     "/api/activity",
     session,
     route(async (req, res) => {
-      const { rows } = await db.query(
-        `SELECT a.action,a.detail,a.created_at,l.code FROM audit_events a LEFT JOIN lots l ON l.id=a.lot_id WHERE ($1::text='admin' OR l.seller_id=$2 OR l.winner_id=$2 OR a.actor_id=$2) AND ($1::text='admin' OR l.seller_id=$2 OR l.winner_id=$2 OR a.action NOT IN ('Payment recorded','Payment corrected','Payment deadline extended')) ORDER BY a.created_at DESC LIMIT 25`,
-        [req.user.role, req.user.id],
+      const ownLot = or(eq(lots.seller_id, req.user.id), eq(lots.winner_id, req.user.id));
+      const visible = req.user.role === "admin" ? undefined : and(
+        or(ownLot, eq(auditEvents.actor_id, req.user.id)),
+        or(ownLot, notInArray(auditEvents.action, financialAuditActions)),
       );
+      const rows = await db.withOrm((orm) => orm.select({ ...auditSummary, code: lots.code })
+        .from(auditEvents).leftJoin(lots, eq(lots.id, auditEvents.lot_id))
+        .where(visible).orderBy(desc(auditEvents.created_at)).limit(25));
       res.json({ events: rows });
     }),
   );
@@ -1400,13 +1445,14 @@ export function createApp(
           .map((i) => `${i.path.join(".") || "Input"}: ${i.message}`)
           .join(" "),
       });
-    if (err.code === "23505")
+    const code = err instanceof DrizzleQueryError ? err.cause?.code : err.code;
+    if (code === "23505")
       return res
         .status(409)
         .json({ error: "This email or record already exists." });
     if (err.type === "entity.parse.failed")
       return res.status(400).json({ error: "Invalid JSON request." });
-    if (!err.status && !testing) console.error("API request failed", typeof err.code === "string" && /^[A-Z0-9_]{1,32}$/.test(err.code) ? err.code : "internal");
+    if (!err.status && !testing) console.error("API request failed", typeof code === "string" && /^[A-Z0-9_]{1,32}$/.test(code) ? code : "internal");
     res.status(err.status || 500).json({
       error: err.status
         ? err.message

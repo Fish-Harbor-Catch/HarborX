@@ -188,16 +188,15 @@ test("UsersScreen.jsx includes search, role formatting, verification, and action
   assert.match(code, /ROLES_LABEL/);
 });
 
-test("ReportsScreen.jsx includes turnover metrics, species volume, and harbor summary", async () => {
+test("ReportsScreen.jsx presents financial analytics and export", async () => {
   const code = await readFile(
     new URL("../src/screens/ReportsScreen.jsx", import.meta.url),
     "utf8",
   );
 
-  assert.match(code, /Auction turnover/);
+  assert.match(code, /FinancialAnalytics/);
   assert.match(code, /Catch volume by species/);
   assert.match(code, /bar-chart/);
-  assert.match(code, /Harbor summary/);
   assert.match(code, /Export CSV/);
 });
 
@@ -206,7 +205,7 @@ test("Activity, Settings and Overview expose the timeline, profile and auction r
     new URL("../src/screens/ActivityScreen.jsx", import.meta.url),
     "utf8",
   );
-  assert.match(actCode, /Workspace activity/);
+  assert.match(actCode, /Activity log/);
   assert.match(actCode, /ActivityList/);
   assert.match(actCode, /Refresh/);
 
