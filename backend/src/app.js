@@ -1,13 +1,17 @@
 import express from "express";
+import { configureProxyTrust } from "./deployment-config.js";
 import cors from "cors";
 import helmet from "helmet";
 import { rateLimit } from "express-rate-limit";
 import jwt from "jsonwebtoken";
 import { randomUUID, randomBytes } from "node:crypto";
-import { existsSync } from "node:fs";
+import { pageSeo, routeHtml } from "./seo-policy.js";
+import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { z, ZodError } from "zod";
 import { hashPassword, checkPassword, publicUser } from "./security.js";
+import { reconstructPaymentHistory } from "./payment-overdue-history.js";
+import { financialReport } from "./reports.js";
 
 export class HttpError extends Error {
   constructor(status, message) {
@@ -72,29 +76,38 @@ export function createApp(
   {
     secret = process.env.JWT_SECRET || randomBytes(48).toString("hex"),
     testing = false,
+    monitoringPreview = process.env.PAYMENT_MONITORING_PREVIEW,
   } = {},
 ) {
   const app = express();
+  configureProxyTrust(app);
   const production = process.env.NODE_ENV === "production";
+  const previewEnabled = !production && (testing || ["development", "test"].includes(process.env.NODE_ENV)) && monitoringPreview === "true";
   const secureCookie = production && process.env.COOKIE_SECURE !== "false";
+  // Use the same password verification work for missing and disabled accounts.
+  const dummyPasswordHash = hashPassword(randomBytes(32).toString("hex"));
   const origins = (
     process.env.CLIENT_ORIGIN || "http://localhost:5173,http://127.0.0.1:5173"
   )
     .split(",")
     .map((x) => x.trim());
-  const commissionRate = Number(process.env.COMMISSION_RATE || 5),
-    dueHours = Number(process.env.PAYMENT_DUE_HOURS || 48);
+  const commissionRate = Number(process.env.COMMISSION_RATE || 5);
   if (
     !Number.isFinite(commissionRate) ||
     commissionRate < 0 ||
-    commissionRate > 100 ||
-    !Number.isFinite(dueHours) ||
-    dueHours <= 0
+    commissionRate > 100
   )
     throw new Error("Invalid commission or payment due configuration.");
+  // Indexing controls are independent of authentication/authorization.
+  app.use((req, res, next) => {
+    if (req.path === '/api' || req.path.startsWith('/api/') || /^\/(?:admin|seller|buyer)(?:\/|$)/.test(req.path) || ['/login','/register','/offline','/public-home/image-credits.html'].includes(req.path.replace(/\/$/, '')))
+      res.set('X-Robots-Tag', 'noindex');
+    next();
+  });
   app.disable("x-powered-by");
   app.use(
     helmet({
+      strictTransportSecurity: production && secureCookie ? { maxAge: 15552000 } : false,
       contentSecurityPolicy: {
         directives: {
           defaultSrc: ["'self'"],
@@ -112,18 +125,18 @@ export function createApp(
       },
     }),
   );
-  const originAllowed = (req) => {
-    const origin = req.headers.origin;
-    if (!origin || origins.includes(origin)) return true;
+  const trustedOrigin = (origin, req) => {
+    if (origins.includes(origin)) return true;
     try {
       const u = new URL(origin);
       return (
-        ["http:", "https:"].includes(u.protocol) && u.host === req.get("host")
+        u.origin === origin && u.protocol === `${req.protocol}:` && u.host === req.get("host")
       );
     } catch {
       return false;
     }
   };
+  const originAllowed = (req) => !req.headers.origin || trustedOrigin(req.headers.origin, req);
   app.use(
     cors((req, cb) =>
       cb(null, { origin: originAllowed(req), credentials: true }),
@@ -138,14 +151,53 @@ export function createApp(
   });
   app.use("/api", (req, res, next) => {
     res.set("Cache-Control", "no-store");
-    if (!["GET", "HEAD", "OPTIONS"].includes(req.method) && !originAllowed(req))
-      return next(new HttpError(403, "This browser origin is not allowed."));
+    if (!["GET", "HEAD", "OPTIONS"].includes(req.method)) {
+      if (!originAllowed(req) || (!req.headers.origin && req.get("sec-fetch-site") === "cross-site"))
+        return next(new HttpError(403, "This browser origin is not allowed."));
+      if (!req.headers.origin && req.get("referer")) {
+        let origin;
+        try { origin = new URL(req.get("referer")).origin; } catch { return next(new HttpError(403, "This browser origin is not allowed.")); }
+        if (!trustedOrigin(origin, req)) return next(new HttpError(403, "This browser origin is not allowed."));
+      }
+    }
     next();
+  });
+  // Register probes before the API limiter; GET also supports HEAD in Express.
+  app.get("/api/health/live", (req, res) => res.json({ status: "ok" }));
+  let pendingReadiness;
+  app.get("/api/health/ready", async (req, res) => {
+    let timer;
+    try {
+      // Share a stalled check so repeated probes cannot exhaust the pool.
+      pendingReadiness ??= Promise.resolve()
+        .then(() => db.query("SELECT 1"))
+        .finally(() => {
+          pendingReadiness = undefined;
+        });
+      await Promise.race([
+        pendingReadiness,
+        new Promise((_, reject) => {
+          timer = setTimeout(
+            () => reject(new Error("Readiness timeout")),
+            2000,
+          );
+        }),
+      ]);
+      res.json({ status: "ok" });
+    } catch {
+      res.status(503).json({ status: "unavailable" });
+    } finally {
+      clearTimeout(timer);
+    }
   });
   if (!testing)
     app.use(
       "/api",
       rateLimit({
+        // The legacy health response remains available and unthrottled.
+        skip: (req) =>
+          ["GET", "HEAD"].includes(req.method) &&
+          /^\/health\/?$/i.test(req.path),
         windowMs: 60000,
         limit: 300,
         standardHeaders: "draft-8",
@@ -219,6 +271,10 @@ export function createApp(
       "INSERT INTO audit_events(id,lot_id,actor_id,action,detail) VALUES($1,$2,$3,$4,$5)",
       [randomUUID(), lot, actor, action, detail],
     );
+  const getCommissionRate = async (c) => {
+    await c.query("INSERT INTO harbor_settings(id,commission_rate) VALUES (1,$1) ON CONFLICT (id) DO NOTHING", [commissionRate]);
+    return (await c.query("SELECT commission_rate FROM harbor_settings WHERE id=1")).rows[0].commission_rate;
+  };
   const getLot = async (c, id, lock = false) => {
     uuid.parse(id);
     const {
@@ -233,7 +289,14 @@ export function createApp(
   const lotQuery = `SELECT l.*,u.name AS seller_name,w.name AS winner_name,
   (SELECT p.version FROM lot_photos p WHERE p.lot_id=l.id) AS photo_version,
   (SELECT COUNT(*)::int FROM bids b WHERE b.lot_id=l.id) AS bid_count,
-  COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.lot_id=l.id),0) AS paid_amount
+  ${effectivePaid} AS paid_amount,
+  CASE WHEN l.status <> 'closed' THEN '—'
+       WHEN ${effectivePaid} >= COALESCE(l.final_price,0) THEN 'Paid'
+       WHEN l.payment_due_at IS NOT NULL AND l.payment_due_at <= NOW() THEN 'Overdue'
+       WHEN ${effectivePaid} > 0 THEN 'Partially Paid'
+       ELSE 'Pending' END AS payment_status,
+  COALESCE(l.final_price,0) - COALESCE(l.commission,0) AS seller_net,
+  GREATEST(0, COALESCE(l.final_price,0) - ${effectivePaid}) AS outstanding_balance
   FROM lots l JOIN users u ON u.id=l.seller_id LEFT JOIN users w ON w.id=l.winner_id`;
   const requireVisible = (lot, user) => {
     fail(
@@ -277,22 +340,17 @@ export function createApp(
     );
   };
   const decorate = (l) => {
-    const paid = Number(l.paid_amount || 0),
-      total = Number(l.final_price || 0);
     return {
       ...l,
-      payment_status:
-        l.status !== "closed"
-          ? "—"
-          : paid >= total
-            ? "Paid"
-            : new Date(l.payment_due_at) < new Date()
-              ? "Overdue"
-              : paid > 0
-                ? "Partially Paid"
-                : "Pending",
-      balance: Math.max(0, total - paid),
+      balance: Number(l.outstanding_balance),
     };
+  };
+  const visibleLot = (l, user) => {
+    const result = decorate(l);
+    if (user.role !== "admin" && l.highest_buyer_id !== user.id) delete result.highest_buyer_id;
+    if (user.role === "admin" || l.seller_id === user.id || l.winner_id === user.id) return result;
+    for (const field of ["paid_amount", "balance", "outstanding_balance", "payment_status", "payment_due_at", "original_payment_due_at", "commission", "commission_rate", "seller_net"]) delete result[field];
+    return result;
   };
   app.get(
     "/api/health",
@@ -302,10 +360,22 @@ export function createApp(
         status: "ok",
         database: db.kind,
         demo: process.env.DEMO_SEED === "true",
-        commission_rate: commissionRate,
+        commission_rate: Number(await getCommissionRate(db)),
+        payment_monitoring_preview: previewEnabled,
       });
     }),
   );
+  app.patch("/api/settings/commission", session, roles("admin"), route(async (req, res) => {
+    const rate = req.body?.rate;
+    fail(typeof rate !== "number" || !Number.isFinite(rate) || rate < 0 || rate > 100 || !/^\d+(?:\.\d{1,2})?$/.test(String(rate)), 400, "Commission rate must be between 0 and 100 with at most two decimal places.");
+    await db.transaction(async (c) => {
+      await getCommissionRate(c);
+      const previous = (await c.query("SELECT commission_rate FROM harbor_settings WHERE id=1 FOR UPDATE")).rows[0].commission_rate;
+      await c.query("UPDATE harbor_settings SET commission_rate=$1 WHERE id=1", [rate]);
+      await audit(c, null, req.user.id, "Commission rate changed", `${previous} -> ${rate.toFixed(2)}`);
+    });
+    res.json({ commission_rate: rate });
+  }));
   app.post(
     "/api/auth/register",
     authLimit,
@@ -350,13 +420,14 @@ export function createApp(
     route(async (req, res) => {
       const { email, password } = z
         .object({
-          email: z.email().transform((x) => x.toLowerCase()),
+          email: z.email().max(254).transform((x) => x.toLowerCase()),
           password: z.string().max(128),
         })
         .parse(req.body);
       const { u, sid } = await db.transaction(async (c) => {
         const { rows: [u] } = await c.query("SELECT * FROM users WHERE email=$1 FOR UPDATE", [email]);
-        fail(!u || !u.active || !checkPassword(password, u.password_hash), 401, "Incorrect email or password.");
+        const passwordMatches = checkPassword(password, u?.password_hash || dummyPasswordHash);
+        fail(!u || !u.active || !passwordMatches, 401, "Incorrect email or password.");
         return { u, sid: await createSession(c, u.id) };
       });
       setSession(res, u, sid);
@@ -420,7 +491,7 @@ export function createApp(
         `${lotQuery} WHERE ($1::text='admin' OR l.seller_id=$2 OR l.status NOT IN ('pending','cancelled','rejected')) ORDER BY l.created_at DESC`,
         [req.user.role, req.user.id],
       );
-      res.json({ lots: rows.map(decorate) });
+      res.json({ lots: rows.map((lot) => visibleLot(lot, req.user)) });
     }),
   );
   app.get(
@@ -438,11 +509,30 @@ export function createApp(
         `SELECT b.id,b.amount,b.round,b.created_at,CASE WHEN $2::text='admin' OR b.buyer_id=$3 THEN u.name ELSE 'Verified buyer' END AS buyer_name,(b.buyer_id=$3) AS is_mine FROM bids b JOIN users u ON u.id=b.buyer_id WHERE b.lot_id=$1 ORDER BY b.created_at DESC,b.amount DESC`,
         [id, req.user.role, req.user.id],
       );
+      const financialAccess = req.user.role === "admin" || l.seller_id === req.user.id || l.winner_id === req.user.id;
       const { rows: events } = await db.query(
-        "SELECT action,detail,created_at FROM audit_events WHERE lot_id=$1 ORDER BY created_at DESC LIMIT 30",
+        "SELECT action,detail,created_at FROM audit_events WHERE lot_id=$1 AND ($2::boolean OR action NOT IN ('Payment recorded','Payment corrected','Payment deadline extended')) ORDER BY created_at DESC LIMIT 30",
+        [id, financialAccess],
+      );
+      res.json({ lot: visibleLot(l, req.user), bids, events });
+    }),
+  );
+  app.get(
+    "/api/lots/:id/photo",
+    session,
+    route(async (req, res) => {
+      const id = uuid.parse(req.params.id);
+      const {
+        rows: [photo],
+      } = await db.query(
+        `SELECT l.seller_id,l.status,p.mime_type,p.content FROM lots l
+         LEFT JOIN lot_photos p ON p.lot_id=l.id WHERE l.id=$1`,
         [id],
       );
-      res.json({ lot: decorate(l), bids, events });
+      fail(!photo, 404, "Lot not found.");
+      requireVisible(photo, req.user);
+      fail(!photo.content, 404, "This lot has no catch photo.");
+      res.type(photo.mime_type).send(Buffer.from(photo.content));
     }),
   );
   app.get(
@@ -643,7 +733,7 @@ export function createApp(
     roles("buyer"),
     route(async (req, res) => {
       const { rows } = await db.query(
-        "SELECT b.*,l.code,l.species,l.status,l.highest_bid,l.winner_id,l.highest_buyer_id,l.round_ends_at FROM bids b JOIN lots l ON l.id=b.lot_id WHERE b.buyer_id=$1 ORDER BY b.created_at DESC",
+        "SELECT b.*,l.code,l.species,l.status,l.highest_bid,l.winner_id,CASE WHEN l.highest_buyer_id=$1 THEN l.highest_buyer_id ELSE NULL END AS highest_buyer_id,l.round_ends_at FROM bids b JOIN lots l ON l.id=b.lot_id WHERE b.buyer_id=$1 ORDER BY b.created_at DESC",
         [req.user.id],
       );
       res.json({ bids: rows });
@@ -839,17 +929,17 @@ export function createApp(
           );
           return;
         }
-        const total =
-          Math.round(Number(l.actual_weight) * Number(l.highest_bid) * 100) /
-          100;
-        const commission = Math.round(total * commissionRate) / 100;
+        const currentRate = await getCommissionRate(c);
+        const { rows: [{ total, commission }] } = await c.query(
+          "SELECT gross AS total, ROUND(gross * $3::numeric / 100, 2) AS commission FROM (SELECT ROUND($1::numeric * $2::numeric, 2) AS gross) sale",
+          [l.actual_weight, l.highest_bid, currentRate],
+        );
         await c.query(
-          "UPDATE lots SET status='closed',winner_id=highest_buyer_id,final_price=$1,commission=$2,commission_rate=$3,payment_due_at=$4,closed_at=NOW(),round_ends_at=NULL WHERE id=$5",
+          "UPDATE lots SET status='closed',winner_id=highest_buyer_id,final_price=$1,commission=$2,commission_rate=$3,payment_due_at=NOW() + INTERVAL '2 hours',original_payment_due_at=NOW() + INTERVAL '2 hours',closed_at=NOW(),round_ends_at=NULL WHERE id=$4",
           [
             total,
             commission,
-            commissionRate,
-            new Date(Date.now() + dueHours * 3600000).toISOString(),
+            currentRate,
             l.id,
           ],
         );
@@ -858,7 +948,7 @@ export function createApp(
           l.id,
           req.user.id,
           "Auction closed",
-          `Highest valid bid won; total LKR ${total.toFixed(2)}.`,
+          `Highest valid bid won; total LKR ${Number(total).toFixed(2)}.`,
         );
       });
       res.json({ ok: true });
@@ -910,7 +1000,9 @@ export function createApp(
     "/api/lots/:id/payments",
     session,
     route(async (req, res) => {
-      const l = await getLot(db, req.params.id);
+      const result = await db.transaction(async (c) => {
+      if (db.kind === "postgresql") await c.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY");
+      const l = await getLot(c, req.params.id);
       fail(
         req.user.role !== "admin" &&
           l.seller_id !== req.user.id &&
@@ -918,40 +1010,100 @@ export function createApp(
         403,
         "You cannot view these payment records.",
       );
-      const { rows } = await db.query(
-        "SELECT p.id,p.amount,p.reference,p.created_at,u.name AS recorded_by FROM payments p JOIN users u ON u.id=p.recorded_by WHERE lot_id=$1 ORDER BY p.created_at DESC",
+      const { rows } = await c.query(
+        "SELECT p.id,p.lot_id,p.amount,p.reference,p.method,p.created_at,u.name AS recorded_by, COALESCE((SELECT corrected_amount FROM payment_corrections WHERE payment_id=p.id ORDER BY sequence_no DESC LIMIT 1),p.amount) AS effective_amount FROM payments p JOIN users u ON u.id=p.recorded_by WHERE lot_id=$1 ORDER BY p.created_at DESC",
         [l.id],
       );
-      res.json({ payments: rows });
+      const { rows: [invoice] } = await c.query(`${lotQuery} WHERE l.id=$1`, [l.id]);
+      const financials = decorate(invoice);
+      const { rows: corrections } = await c.query("SELECT pc.id,pc.payment_id,pc.previous_amount,pc.corrected_amount,pc.reason,pc.created_at,u.name AS recorded_by FROM payment_corrections pc JOIN payments p ON p.id=pc.payment_id JOIN users u ON u.id=pc.actor_id WHERE p.lot_id=$1 ORDER BY pc.sequence_no", [l.id]);
+      const extensions = req.user.role === "admin" ? (await c.query("SELECT * FROM payment_deadline_extensions WHERE lot_id=$1 ORDER BY created_at,id", [l.id])).rows : undefined;
+      let historical;
+      if (previewEnabled) {
+        const historyExtensions = extensions || (await c.query("SELECT id,lot_id,created_at,previous_deadline,new_deadline FROM payment_deadline_extensions WHERE lot_id=$1 ORDER BY created_at,id", [l.id])).rows;
+        const { rows: [{ server_time }] } = await c.query("SELECT NOW() AS server_time");
+        historical = reconstructPaymentHistory({ gross: l.final_price, originalDeadline: l.original_payment_due_at, effectiveDeadline: l.payment_due_at, effectivePaid: financials.paid_amount, closedAt: l.closed_at, lotId: l.id, payments: rows, corrections, extensions: historyExtensions, now: server_time });
+      }
+      return {
+        payments: rows,
+        corrections,
+        ...(previewEnabled ? { historical } : {}),
+        original_payment_due_at: l.original_payment_due_at,
+        payment_due_at: l.payment_due_at,
+        ...(extensions ? { extensions } : {}),
+        gross_sale: financials.final_price,
+        commission_rate: financials.commission_rate,
+        commission: financials.commission,
+        seller_net: financials.seller_net,
+        paid_amount: financials.paid_amount,
+        balance: financials.balance,
+      };
+      });
+      res.json(result);
     }),
   );
+  app.patch("/api/lots/:id/payment-deadline", session, roles("admin"), route(async (req, res) => {
+    const data = z.object({ payment_deadline: z.iso.datetime({ offset: true }), reason: z.string().trim().min(5).max(500), request_key: uuid }).parse(req.body);
+    const result = await db.transaction(async (c) => {
+      const lot = await getLot(c, req.params.id, true);
+      const lookup = async () => {
+        const { rows: [row] } = await c.query("SELECT * FROM payment_deadline_extensions WHERE request_key=$1", [data.request_key]);
+        if (!row) return null;
+        fail(row.lot_id !== lot.id || new Date(row.new_deadline).getTime() !== new Date(data.payment_deadline).getTime() || row.reason !== data.reason, 409, "Extension request key already used with different data.");
+        return row;
+      };
+      const existing = await lookup();
+      if (existing) return { extension: existing, duplicate: true };
+      const { rows: [state] } = await c.query(`SELECT ${effectivePaid} < COALESCE(l.final_price,0) AS outstanding, $2::timestamptz > l.payment_due_at AND $2::timestamptz > NOW() AS valid_deadline FROM lots l WHERE l.id=$1`, [lot.id, data.payment_deadline]);
+      fail(lot.status !== "closed" || !lot.winner_id || !lot.payment_due_at || !state.outstanding || !state.valid_deadline, 409, "Invoice or deadline is not eligible for extension.");
+      const { rows: [extension] } = await c.query("INSERT INTO payment_deadline_extensions(id,lot_id,previous_deadline,new_deadline,reason,actor_id,request_key) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(request_key) DO NOTHING RETURNING *", [randomUUID(), lot.id, lot.payment_due_at, data.payment_deadline, data.reason, req.user.id, data.request_key]);
+      if (!extension) return { extension: await lookup(), duplicate: true };
+      await c.query("UPDATE lots SET payment_due_at=$1 WHERE id=$2", [data.payment_deadline, lot.id]);
+      await audit(c, lot.id, req.user.id, "Payment deadline extended", `${lot.payment_due_at} -> ${data.payment_deadline}; ${data.reason}`);
+      return { extension, duplicate: false };
+    });
+    res.status(result.duplicate ? 200 : 201).json(result);
+  }));
   app.post(
     "/api/lots/:id/payments",
     session,
     roles("admin"),
     route(async (req, res) => {
-      const { amount, reference } = z
-        .object({ amount: money, reference: z.string().trim().min(3).max(100) })
+      const { amount, reference, method, request_key } = z
+        .object({ amount: money, reference: z.string().trim().min(3).max(100), method: z.enum(["cash", "bank_transfer"]).optional().default("legacy"), request_key: uuid.optional() })
         .parse(req.body);
-      await db.transaction(async (c) => {
+      const result = await db.transaction(async (c) => {
         const l = await getLot(c, req.params.id, true);
         fail(l.status !== "closed", 409, "Payments require a completed sale.");
+        const checkExisting = async () => {
+          if (!request_key) return null;
+          const { rows: [existing] } = await c.query("SELECT id,lot_id,amount,reference,method FROM payments WHERE request_key=$1", [request_key]);
+          if (!existing) return null;
+          fail(existing.lot_id !== l.id || Number(existing.amount) !== amount || existing.reference !== reference || existing.method !== method, 409, "Payment request key already used with different data.");
+          return existing;
+        };
+        const existing = await checkExisting();
+        if (existing) return { payment: existing, duplicate: true };
         const {
           rows: [p],
         } = await c.query(
-          "SELECT COALESCE(SUM(amount),0) AS paid FROM payments WHERE lot_id=$1",
+          `SELECT ${effectivePaid} AS paid FROM lots l WHERE l.id=$1`,
           [l.id],
         );
+        const { rows: [{ exceeds }] } = await c.query(
+          "SELECT $1::numeric + $2::numeric > $3::numeric AS exceeds",
+          [amount, p.paid, l.final_price],
+        );
         fail(
-          Math.round((amount + Number(p.paid)) * 100) >
-            Math.round(Number(l.final_price) * 100),
+          exceeds,
           409,
           "This payment exceeds the outstanding balance.",
         );
-        await c.query(
-          "INSERT INTO payments(id,lot_id,amount,reference,recorded_by) VALUES($1,$2,$3,$4,$5)",
-          [randomUUID(), l.id, amount, reference, req.user.id],
+        const { rows: [payment] } = await c.query(
+          "INSERT INTO payments(id,lot_id,amount,reference,recorded_by,method,request_key) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (request_key) DO NOTHING RETURNING id,lot_id,amount,reference,method",
+          [randomUUID(), l.id, amount, reference, req.user.id, method, request_key || null],
         );
+        if (!payment) return { payment: await checkExisting(), duplicate: true };
         await audit(
           c,
           l.id,
@@ -959,10 +1111,39 @@ export function createApp(
           "Payment recorded",
           `LKR ${amount.toFixed(2)}; reference ${reference}.`,
         );
+        return { payment, duplicate: false };
       });
-      res.status(201).json({ ok: true });
+      res.status(result.duplicate ? 200 : 201).json({ ok: true, ...result });
     }),
   );
+  app.post("/api/lots/:id/payments/:paymentId/corrections", session, roles("admin"), route(async (req, res) => {
+    const { corrected_amount, reason, request_key } = z.object({
+      corrected_amount: z.number().min(0).max(10000000).refine((v) => Math.abs(v * 100 - Math.round(v * 100)) < 0.00001),
+      reason: z.string().trim().min(5).max(500), request_key: uuid,
+    }).parse(req.body);
+    const paymentId = uuid.parse(req.params.paymentId);
+    const result = await db.transaction(async (c) => {
+      const l = await getLot(c, req.params.id, true);
+      const { rows: [payment] } = await c.query("SELECT * FROM payments WHERE id=$1 AND lot_id=$2", [paymentId, l.id]);
+      fail(!payment, 404, "Payment not found.");
+      const lookup = async () => {
+        const { rows: [prior] } = await c.query("SELECT * FROM payment_corrections WHERE request_key=$1", [request_key]);
+        if (!prior) return null;
+        fail(prior.payment_id !== paymentId || Number(prior.corrected_amount) !== corrected_amount || prior.reason !== reason, 409, "Correction request key already used with different data.");
+        return prior;
+      };
+      const prior = await lookup();
+      if (prior) return { correction: prior, duplicate: true };
+      const { rows: [calc] } = await c.query(`SELECT COALESCE((SELECT corrected_amount FROM payment_corrections WHERE payment_id=$2 ORDER BY sequence_no DESC LIMIT 1),$3::numeric) AS previous, ${effectivePaid} AS paid FROM lots l WHERE l.id=$1`, [l.id, paymentId, payment.amount]);
+      const { rows: [validation] } = await c.query("SELECT $1::numeric = $2::numeric AS unchanged, $3::numeric - $1::numeric + $2::numeric > $4::numeric AS exceeds", [calc.previous, corrected_amount, calc.paid, l.final_price]);
+      fail(validation.unchanged || validation.exceeds, 409, "Correction is unchanged or exceeds the outstanding balance.");
+      const { rows: [correction] } = await c.query("INSERT INTO payment_corrections(id,payment_id,previous_amount,corrected_amount,reason,actor_id,request_key) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(request_key) DO NOTHING RETURNING *", [randomUUID(), paymentId, calc.previous, corrected_amount, reason, req.user.id, request_key]);
+      if (!correction) return { correction: await lookup(), duplicate: true };
+      await audit(c, l.id, req.user.id, "Payment corrected", `Payment ${paymentId}: ${calc.previous} -> ${corrected_amount.toFixed(2)}; ${reason}`);
+      return { correction, duplicate: false };
+    });
+    res.status(result.duplicate ? 200 : 201).json(result);
+  }));
   app.get(
     "/api/users",
     session,
@@ -1066,12 +1247,75 @@ export function createApp(
     session,
     route(async (req, res) => {
       const { rows } = await db.query(
-        `SELECT a.action,a.detail,a.created_at,l.code FROM audit_events a LEFT JOIN lots l ON l.id=a.lot_id WHERE $1::text='admin' OR l.seller_id=$2 OR l.winner_id=$2 OR a.actor_id=$2 ORDER BY a.created_at DESC LIMIT 25`,
+        `SELECT a.action,a.detail,a.created_at,l.code FROM audit_events a LEFT JOIN lots l ON l.id=a.lot_id WHERE ($1::text='admin' OR l.seller_id=$2 OR l.winner_id=$2 OR a.actor_id=$2) AND ($1::text='admin' OR l.seller_id=$2 OR l.winner_id=$2 OR a.action NOT IN ('Payment recorded','Payment corrected','Payment deadline extended')) ORDER BY a.created_at DESC LIMIT 25`,
         [req.user.role, req.user.id],
       );
       res.json({ events: rows });
     }),
   );
+  app.get("/api/admin/payment-monitoring", session, roles("admin"), route(async (req, res) => {
+    fail(!previewEnabled, 404, "Payment monitoring preview is disabled.");
+    const result = await db.transaction(async (c) => {
+    if (db.kind === "postgresql") await c.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY");
+    const { rows: [{ server_time }] } = await c.query("SELECT NOW() AS server_time");
+    const end = new Date(server_time).getTime(), start = end - 90 * 86400000;
+    const lots = (await c.query(`${lotQuery} WHERE l.status='closed' AND l.winner_id IS NOT NULL`)).rows;
+    const payments = (await c.query("SELECT id,lot_id,amount,created_at FROM payments")).rows;
+    const corrections = (await c.query("SELECT pc.id,pc.payment_id,pc.previous_amount,pc.corrected_amount,pc.created_at,p.lot_id FROM payment_corrections pc JOIN payments p ON p.id=pc.payment_id ORDER BY pc.sequence_no")).rows;
+    const extensions = (await c.query("SELECT id,lot_id,previous_deadline,new_deadline,created_at FROM payment_deadline_extensions ORDER BY created_at,id")).rows;
+    const groupByLot = (rows) => {
+      const groups = new Map();
+      for (const row of rows) {
+        if (!groups.has(row.lot_id)) groups.set(row.lot_id, []);
+        groups.get(row.lot_id).push(row);
+      }
+      return groups;
+    };
+    const paymentGroups = groupByLot(payments), correctionGroups = groupByLot(corrections), extensionGroups = groupByLot(extensions);
+    const grouped = new Map();
+    for (const lot of lots) {
+      const historical = reconstructPaymentHistory({ gross: lot.final_price, originalDeadline: lot.original_payment_due_at, effectiveDeadline: lot.payment_due_at, effectivePaid: lot.paid_amount, closedAt: lot.closed_at, lotId: lot.id, payments: paymentGroups.get(lot.id) || [], corrections: correctionGroups.get(lot.id) || [], extensions: extensionGroups.get(lot.id) || [], now: server_time });
+      const buyer = grouped.get(lot.winner_id) || { buyer_id: lot.winner_id, buyer_name: lot.winner_name, recorded_overdue_invoice_count: 0, currently_overdue_invoice_count: 0, recorded_late_settled_invoice_count: 0, confirmed_qualifying_invoice_count: 0, current_overdue_outstanding_cents: 0n, most_recent_recorded_overdue: null, historical_evidence: "buyer_attribution_unknown", confirmed_repeat_late_payer: null };
+      if (historical.historical_evidence === "insufficient") buyer.historical_evidence = "insufficient";
+      const relevant = historical.recorded_overdue_occurrences.filter((v) => new Date(v).getTime() >= start && new Date(v).getTime() <= end);
+      if (relevant.length) { buyer.recorded_overdue_invoice_count++; if (historical.recorded_late_settlement) buyer.recorded_late_settled_invoice_count++; const latest = relevant[relevant.length - 1]; if (!buyer.most_recent_recorded_overdue || latest > buyer.most_recent_recorded_overdue) buyer.most_recent_recorded_overdue = latest; }
+      if (lot.payment_status === "Overdue") { buyer.currently_overdue_invoice_count++; const [whole, fraction = ""] = String(lot.outstanding_balance).split("."); buyer.current_overdue_outstanding_cents += BigInt(whole) * 100n + BigInt((fraction + "00").slice(0, 2)); }
+      grouped.set(lot.winner_id, buyer);
+    }
+    const buyers = [...grouped.values()].map(({ current_overdue_outstanding_cents: amount, ...buyer }) => ({ ...buyer, current_overdue_outstanding: `${amount / 100n}.${String(amount % 100n).padStart(2, "0")}`, repeated_recorded_overdue: buyer.recorded_overdue_invoice_count >= 2 }));
+    return { window_start: new Date(start).toISOString(), window_end: new Date(end).toISOString(), buyers };
+    });
+    res.json(result);
+  }));
+  app.get('/api/reports/analytics', session, roles('admin'), route(async (req, res) => {
+    res.set('Cache-Control', 'private, no-store');
+    res.json(await financialReport(db, req.query));
+  }));
+  app.get('/api/reports/analytics/export', session, roles('admin'), route(async (req, res) => {
+    const type = String(req.query.type || 'auctions');
+    const formats = {
+      auctions: ['code','species','closed_at','actual_weight','highest_bid','final_price','commission_rate','commission','seller_net','paid_amount','outstanding_balance','payment_status','buyer_name','seller_name'],
+      commission: ['code','species','closed_at','final_price','commission_rate','commission'],
+      sellers: ['seller_name','auction_count','quantity','gross','commission','seller_net','outstanding'],
+      outstanding: ['code','species','buyer_name','final_price','paid_amount','outstanding_balance','original_payment_due_at','payment_due_at','payment_status'],
+      species: ['species','catch_count','recorded_quantity','auction_count','quantity','gross','average_price'],
+      summary: ['auction_count','gross','commission','seller_net','paid','outstanding','overdue','quantity'],
+      collections: ['id','reference','code','buyer_name','seller_name','method','original_amount','amount','recorded_at','event_type','species'],
+    };
+    if (!Object.hasOwn(formats, type)) throw new HttpError(400, 'Invalid report export type.');
+    const report = await financialReport(db, { ...req.query, page: 1, limit: 10000 }, { exportRows: true });
+    if ((type === 'collections' && report.activity.inconsistent) || (type !== 'collections' && report.summary.inconsistent)) throw new HttpError(409, 'Report data is inconsistent and cannot be exported.');
+    const columns = formats[type];
+    const textColumns = new Set(['id','reference','code','species','closed_at','recorded_at','original_payment_due_at','payment_due_at','payment_status','seller_name','buyer_name','method','event_type']);
+    const rows = type === 'summary' ? [report.summary] : type === 'collections' ? report.activity_rows : type === 'sellers' ? report.sellers : type === 'species' ? report.species_report : type === 'outstanding' ? report.rows.filter(row => /^[+]?\d/.test(String(row.outstanding_balance)) && !/^[+]?0+(?:\.0+)?$/.test(String(row.outstanding_balance))) : report.rows;
+    const cell = (value, text) => {
+      let s = value instanceof Date ? value.toISOString() : String(value ?? '');
+      if (text && /^[\s\x00-\x1f]*[=+@\-\t\r\n]/.test(s)) s = `'${s}`;
+      return `"${s.replaceAll('"', '""')}"`;
+    };
+    res.set({ 'Cache-Control': 'private, no-store', 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="harborx-${type}.csv"` });
+    res.send('\uFEFF' + [columns.join(','), ...rows.map(row => columns.map(name => cell(row[name], textColumns.has(name))).join(','))].join('\r\n'));
+  }));
   app.get(
     "/api/reports",
     session,
@@ -1090,9 +1334,9 @@ export function createApp(
     roles("admin"),
     route(async (req, res) => {
       const { rows } = await db.query(`${lotQuery} ORDER BY l.created_at DESC`);
-      const cell = (v) => {
+      const cell = (v, text = true) => {
         let s = String(v ?? "");
-        if (/^[=+@\-\t\r]/.test(s)) s = "'" + s;
+        if (text && /^[\s\x00-\x1f]*[=+@\-\t\r\n]/.test(s)) s = "'" + s;
         return '"' + s.replaceAll('"', '""') + '"';
       };
       const columns = [
@@ -1124,13 +1368,32 @@ export function createApp(
               columns.join(","),
               ...rows
                 .map(decorate)
-                .map((l) => columns.map((k) => cell(l[k])).join(",")),
+                .map((l) => columns.map((k) => cell(l[k], !['weight', 'actual_weight', 'round', 'highest_bid', 'final_price', 'commission', 'paid_amount'].includes(k))).join(",")),
             ].join("\r\n"),
         );
     }),
   );
   const dist = fileURLToPath(new URL("../../frontend/dist", import.meta.url));
-  if (existsSync(dist)) {
+  if (existsSync(`${dist}/index.html`)) {
+    const shell = readFileSync(`${dist}/index.html`, 'utf8');
+    // Handle HTML before static index resolution. Verification files must exist;
+    // unknown filenames must never be "verified" by a 200 SPA fallback.
+    app.get('/{*path}', (req, res, next) => {
+      if (req.path === '/api' || req.path.startsWith('/api/')) return next();
+      if (/^\/google[^/]+\.html$/.test(req.path)) {
+        const filename = req.path.slice(1);
+        if (!/^google[a-zA-Z0-9_-]+\.html$/.test(filename) || !existsSync(`${dist}/${filename}`))
+          return res.status(404).set('X-Robots-Tag','noindex').type('text').send('Verification file not found');
+        return res.sendFile(`${dist}/${filename}`);
+      }
+      if (req.path === '/index.html')
+        return res.set('X-Robots-Tag','noindex').type('html').send(shell);
+      if (req.path === '/' || !pageSeo(req.path).notFound) {
+        res.set('Cache-Control','no-cache');
+        return res.type('html').send(routeHtml(shell,req.path));
+      }
+      return next();
+    });
     app.use(
       express.static(dist, {
         setHeaders(res, path) {
@@ -1141,11 +1404,10 @@ export function createApp(
         },
       }),
     );
-    app.get("/{*path}", (req, res, next) =>
-      req.path.startsWith("/api/")
-        ? next()
-        : res.sendFile(`${dist}/index.html`),
-    );
+    app.get("/{*path}", (req, res, next) => {
+      if (req.path === '/api' || req.path.startsWith('/api/')) return next();
+      return res.status(404).set('X-Robots-Tag','noindex').type('html').send(routeHtml(shell,req.path));
+    });
   }
   app.use((req, res) => res.status(404).json({ error: "Endpoint not found." }));
   app.use((err, req, res, next) => {
@@ -1161,7 +1423,7 @@ export function createApp(
         .json({ error: "This email or record already exists." });
     if (err.type === "entity.parse.failed")
       return res.status(400).json({ error: "Invalid JSON request." });
-    if (!err.status && !testing) console.error(err);
+    if (!err.status && !testing) console.error("API request failed", typeof err.code === "string" && /^[A-Z0-9_]{1,32}$/.test(err.code) ? err.code : "internal");
     res.status(err.status || 500).json({
       error: err.status
         ? err.message

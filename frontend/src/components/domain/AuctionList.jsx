@@ -4,6 +4,8 @@ import { LotCard } from "./LotCard.jsx";
 import { Card } from "../ui/Card.jsx";
 import { EmptyState } from "../ui/EmptyState.jsx";
 import { useLanguage } from "../../i18n.jsx";
+import { Pagination, usePagination } from "../ui/Pagination.jsx";
+import { activeRound } from "../../workspace-data.js";
 
 /**
  * Modernized Auction and Catch List component.
@@ -28,7 +30,7 @@ export function AuctionList({
   const filtered = lots
     .filter(
       (l) =>
-        (status === "all" || l.status === status) &&
+        matchesStatus(l, status) &&
         (harbor === "all" || l.harbor === harbor) &&
         `${l.species} ${l.code} ${l.boat_name} ${l.seller_name}`
           .toLowerCase()
@@ -42,6 +44,7 @@ export function AuctionList({
     );
 
   const availableHarbors = [...new Set(lots.map((l) => l.harbor))].sort();
+  const pagination = usePagination(filtered, 12);
 
   const statusTabList = [
     "all",
@@ -87,7 +90,7 @@ export function AuctionList({
           <select
             aria-label="Sort auctions"
             value={sort}
-            onChange={(e) => setSort(e.target.value)}
+            onChange={(e) => { setSort(e.target.value); pagination.setPage(1); }}
           >
             <option value="newest">
               {t("list_sort_newest", "Newest first")}
@@ -122,7 +125,7 @@ export function AuctionList({
               role="tab"
               aria-selected={status === s}
               className={status === s ? "selected" : ""}
-              onClick={() => setStatus(s)}
+              onClick={() => { setStatus(s); pagination.setPage(1); }}
             >
               {label}
               <span>{count}</span>
@@ -164,6 +167,7 @@ export function AuctionList({
           <EmptyState title={t("list_empty_title", "No catches found")} />
         </Card>
       )}
+      <Pagination {...pagination} />
     </>
   );
 }

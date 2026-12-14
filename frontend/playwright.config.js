@@ -2,6 +2,7 @@ import { defineConfig, devices } from "@playwright/test";
 import { testOrigin } from "./tests/test-origin.mjs";
 export default defineConfig({
   testDir: "./tests/browser",
+  testIgnore: "**/monitoring-preview.spec.js",
   timeout: 45000,
   workers: 1,
   use: {

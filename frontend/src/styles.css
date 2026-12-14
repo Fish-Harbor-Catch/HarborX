@@ -3728,3 +3728,16 @@ body {
     font-size: 14px;
   }
 }
+
+/* Reporting controls retain their labels and allow wide financial tables to scroll. */
+.report-panel { min-width: 0; }
+.reports-grid > .report-panel { grid-column: 1 / -1; }
+.report-tabs { display: flex; flex-wrap: wrap; gap: .5rem; margin: 1rem 0; }
+.report-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .75rem; align-items: end; margin: 1rem 0; }
+.report-filters label { display: flex; min-width: 0; flex-direction: column; gap: .25rem; }
+.report-filters input, .report-filters select { min-width: 0; width: 100%; }
+.report-table { max-width: 100%; overflow-x: auto; margin: 1rem 0; }
+.report-table table { min-width: max-content; width: 100%; }
+.report-metric { display: block; }
+.report-pager { margin: .75rem 0; }
+.report-tabs button:focus-visible, .report-filters :is(button,input,select):focus-visible, .report-pager button:focus-visible { outline: 3px solid #007a78; outline-offset: 2px; }

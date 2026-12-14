@@ -14,11 +14,13 @@ export function AuctionsScreen({
   search = "",
   setSearch,
   onSelectLot,
+  title,
+  mode = "auctions",
 }) {
   const { t } = useLanguage();
 
   const visibleLots = lots.filter(
-    (l) => role === "admin" || !["pending", "cancelled", "rejected"].includes(l.status),
+    (l) => role === "admin" || mode === "catches" || !["pending", "cancelled"].includes(l.status),
   );
 
   return (
@@ -34,7 +36,7 @@ export function AuctionsScreen({
         setSearch={setSearch}
         onOpen={onSelectLot}
         role={role}
-        type="auctions"
+        type={mode}
       />
     </>
   );

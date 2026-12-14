@@ -299,7 +299,7 @@ export class DraftVault {
     // Remove the plaintext copy only AFTER the encrypted transaction commits.
     storage.removeItem(name);
   }
-  async sync(upload, verify, changed = () => {}) {
+  async sync(upload, verify, changed = () => {}, { pendingOnly = false } = {}) {
     if (this.syncing)
       throw new Error("Draft synchronization is already running.");
     this.requireKey();
@@ -312,7 +312,8 @@ export class DraftVault {
           "Sign in as the seller who owns these drafts before syncing.",
         );
       for (const draft of await this.list()) {
-        if (draft.state === "synced") continue;
+        if (draft.state === "synced" || (pendingOnly && draft.state !== "pending"))
+          continue;
         const active = await this.save({
           ...draft,
           state: "syncing",

@@ -8,14 +8,16 @@ import {
 import { Card, CardHeader } from "../components/ui/Card.jsx";
 import { money } from "../api.js";
 import { useLanguage } from "../i18n.jsx";
+import { FinancialAnalytics } from "./FinancialAnalytics.jsx";
+import { ReportTrends } from "./ReportTrends.jsx";
 
 /**
  * Screen 7: Modernized Reports and Analytics Screen.
  * Provides turnover metrics, fish sales volumes by species,
  * harbor sales summaries, and compliance CSV export.
  */
-export function ReportsScreen({ lots = [], invoices = [] }) {
-  const { lang, t } = useLanguage();
+export function ReportsScreen({ lots = [], users = [] }) {
+  const { t } = useLanguage();
 
   const completed = lots.filter((l) => l.status === "closed");
   const total = completed.reduce((n, l) => n + Number(l.final_price || 0), 0);
@@ -60,6 +62,14 @@ export function ReportsScreen({ lots = [], invoices = [] }) {
           <strong>{money(totalWeight)} kg</strong>
         </Card>
       </div>
+
+      <FinancialAnalytics
+        chartClass="bar-chart"
+        speciesHeading={t("reports_chart_volume_title", "Catch volume by species")}
+        exportLabel={t("action_export_csv", "Export CSV")}
+      />
+
+      <ReportTrends lots={lots} users={users} completed={completed} />
 
       <div className="reports-grid">
         <Card>

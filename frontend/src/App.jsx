@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from "react";
+import React, { useState, useEffect, useCallback, useEffectEvent, useRef } from "react";
 import { flushSync } from "react-dom";
 import { recordNavigation } from "./app/navigation-diagnostics.js";
 import { CatchPhoto } from "./components/domain/CatchPhoto.jsx";
@@ -44,7 +44,7 @@ import {
   LifeBuoy,
   Info,
 } from "lucide-react";
-import { api, money, date, initials, createId } from "./api.js";
+import { api, money, financialAmount, date, initials, createId } from "./api.js";
 import { LanguageProvider, useLanguage } from "./i18n.jsx";
 import { useDraftVault } from "./useDraftVault.js";
 import { DraftPanel, OfflineWorkspace } from "./DraftPanel.jsx";
@@ -80,6 +80,8 @@ import {
   SettingsScreen,
 } from "./screens/index.js";
 import PwaStatus from "./PwaStatus.jsx";
+import { activeRound, registeredBoats } from "./workspace-data.js";
+import { BoatsScreen } from "./screens/BoatsScreen.jsx";
 import { BrowserRouter, useLocation, useNavigate } from "react-router";
 import AuthPages from "./features/auth/AuthPages.jsx";
 import ApplicationRoutes from "./app/router.jsx";
@@ -140,13 +142,21 @@ function HarborApp() {
   const pendingDrafts = draftStore.drafts.filter(
     (draft) => draft.state !== "synced",
   );
+  const wasOnline = useRef(online);
+  const reconnectOwner = useRef(null);
+  const syncingDrafts = useRef(false);
+  const [hasWorkspaceData, setHasWorkspaceData] = useState(false);
   useEffect(() => {
     setSearch("");
     setSidebar(false);
     setSelected(null);
     setCatchForm(null);
   }, [location.pathname]);
+  // Avoid native transitions when returning from a protected workspace in WebKit.
+  const hadAuthenticatedSession = useRef(false);
+  if (user) hadAuthenticatedSession.current = true;
   const sessionGeneration = useRef(0);
+  const refreshGeneration = useRef(0);
   function clearPrivateView() {
     sessionGeneration.current++;
     setSelected(null);
@@ -250,6 +260,9 @@ function HarborApp() {
   const refresh = useCallback(async () => {
     if (!user) return;
     const generation = sessionGeneration.current;
+    const request = ++refreshGeneration.current;
+    const isCurrent = () =>
+      generation === sessionGeneration.current && request === refreshGeneration.current;
     try {
       const results = await Promise.all([
         api("/lots"),
@@ -258,15 +271,16 @@ function HarborApp() {
         user.role === "admin" ? api("/users") : Promise.resolve({ users: [] }),
         user.role === "buyer" ? api("/my-bids") : Promise.resolve({ bids: [] }),
       ]);
-      if (generation !== sessionGeneration.current) return;
+      if (!isCurrent()) return;
       setLots(results[0].lots);
       setInvoices(results[1].invoices);
       setEvents(results[2].events);
       setUsers(results[3].users);
       setBids(results[4].bids);
+      setHasWorkspaceData(true);
       setError("");
     } catch (e) {
-      if (generation !== sessionGeneration.current) return;
+      if (!isCurrent()) return;
       if (e.status === 401) {
         clearPrivateView();
         await revokeOfflineAccess().catch(() => {});
@@ -275,33 +289,44 @@ function HarborApp() {
         setSelected(null);
         setCatchForm(null);
       } else setError(e.message);
+      return false;
     }
   }, [user]);
   useEffect(() => {
+    if (!online) return;
     refresh();
     const timer = setInterval(() => {
       if (!document.hidden && navigator.onLine) refresh();
     }, 8000);
     return () => clearInterval(timer);
-  }, [refresh]);
-  async function syncDrafts() {
-    if (!online || busy || draftStore.busy) {
+  }, [online, refresh]);
+  async function syncDrafts({ pendingOnly = false } = {}) {
+    if (!online || busy || draftStore.busy || syncingDrafts.current) {
       toast("Reconnect before syncing your catches.", "error");
       return;
     }
+    syncingDrafts.current = true;
+    const generation = sessionGeneration.current;
     setBusy(true);
     try {
       const count = await draftStore.sync(
         (draft) => api("/lots", { method: "POST", body: draft }),
         async () => {
           const { user: current } = await api("/auth/me");
+          if (generation !== sessionGeneration.current || current.id !== user?.id) {
+            throw new Error("The seller session changed. Drafts were kept on this device.");
+          }
           await verifyDraftOwner(current);
           return current;
         },
+        { pendingOnly },
       );
-      toast(`${count} catches synced for manager review.`);
-      await refresh();
+      if (generation === sessionGeneration.current) {
+        toast(`${count} catches synced for manager review.`);
+        await refresh();
+      }
     } catch (e) {
+      if (generation !== sessionGeneration.current) return;
       toast(`Drafts are retained. ${e.message}`, "error");
       if (e.status === 401) {
         clearPrivateView();
@@ -310,15 +335,33 @@ function HarborApp() {
         setOfflineOwner(null);
       }
     } finally {
+      syncingDrafts.current = false;
       setBusy(false);
     }
   }
+  const syncAfterReconnect = useEffectEvent(() => {
+    void syncDrafts({ pendingOnly: true });
+  });
+  useEffect(() => {
+    const returned = online && !wasOnline.current;
+    wasOnline.current = online;
+    const sellerId = user?.role === "seller" ? user.id : null;
+    if (returned) reconnectOwner.current = draftStore.unlocked ? sellerId : null;
+    if (!online || reconnectOwner.current !== sellerId || !draftStore.unlocked) {
+      reconnectOwner.current = null;
+      return;
+    }
+    if (!sellerId || busy || draftStore.busy) return;
+    reconnectOwner.current = null;
+    if (draftStore.drafts.some((draft) => draft.state === "pending"))
+      syncAfterReconnect();
+  }, [online, user, draftStore.unlocked, draftStore.busy, draftStore.drafts, busy]);
   async function run(fn, message) {
     setBusy(true);
     try {
       await fn();
       if (message) toast(message);
-      await refresh();
+      if ((await refresh()) === false) onRefreshFailure?.();
       return true;
     } catch (e) {
       toast(e.message, "error");
@@ -327,6 +370,7 @@ function HarborApp() {
         setUser(null);
         setOfflineOwner(null);
         await revokeOfflineAccess().catch(() => {});
+        window.location.replace("/login");
       }
       return false;
     } finally {
@@ -406,6 +450,7 @@ function HarborApp() {
         )}
         <ApplicationRoutes
           user={user}
+          nativeTransitions={!hadAuthenticatedSession.current}
           offline={offline}
           preferOffline={Boolean(offline && (localMode || !online))}
           auth={
@@ -448,9 +493,7 @@ function HarborApp() {
       : user.verified,
     own = lots.filter((l) => l.seller_id === user.id),
     visible = role === "seller" ? own : lots,
-    live = lots.filter(
-      (l) => l.status === "live" && new Date(l.round_ends_at) > new Date(),
-    ),
+    live = lots.filter((lot) => activeRound(lot)),
     won = lots.filter((l) => l.winner_id === user.id),
     relevant = role === "buyer" ? won : visible;
   const nav =
@@ -461,6 +504,8 @@ function HarborApp() {
         : ["overview", "auctions", "bids", "won", "payments"];
   const outstanding = invoices.reduce((n, l) => n + Number(l.balance), 0),
     sales = relevant.reduce((n, l) => n + Number(l.final_price || 0), 0);
+  const boats = registeredBoats(role === "admin" ? users : [user]);
+  const paidInvoices = invoices.filter((invoice) => invoice.payment_status === "Paid");
   const stats =
     role === "admin"
       ? [
@@ -489,6 +534,30 @@ function HarborApp() {
             color: "purple",
           },
           {
+            label: t("overview_stat_participants", "Sellers and buyers"),
+            value: `${users.filter((account) => account.role === "seller").length} / ${users.filter((account) => account.role === "buyer").length}`,
+            icon: Users,
+            color: "purple",
+          },
+          {
+            label: t("overview_stat_registered_boats", "Registered boats"),
+            value: boats.length,
+            icon: Ship,
+            color: "blue",
+          },
+          {
+            label: t("overview_stat_catch_lots", "Registered catches"),
+            value: lots.length,
+            icon: Fish,
+            color: "blue",
+          },
+          {
+            label: t("overview_completed_auctions", "Completed auctions"),
+            value: lots.filter((lot) => lot.status === "closed").length,
+            icon: ShieldCheck,
+            color: "teal",
+          },
+          {
             label: t(
               "overview_stat_outstanding_payments",
               "Outstanding payments",
@@ -501,6 +570,12 @@ function HarborApp() {
         ]
       : role === "seller"
         ? [
+            {
+              label: t("overview_stat_registered_boats", "Registered boats"),
+              value: boats.length,
+              icon: Ship,
+              color: "blue",
+            },
             {
               label: t("overview_stat_my_catches", "My catches"),
               value: own.length,
@@ -515,6 +590,13 @@ function HarborApp() {
                   l.status === "live" && new Date(l.round_ends_at) > new Date(),
               ).length,
               icon: Gavel,
+              color: "teal",
+            },
+            {
+              label: t("overview_stat_seller_earnings", "Settled earnings"),
+              value: `LKR ${money(paidInvoices.reduce((sum, lot) => sum + Number(lot.final_price || 0) - Number(lot.commission || 0), 0))}`,
+              sub: t("overview_stat_net_commission", "After harbor commission"),
+              icon: Wallet,
               color: "teal",
             },
             {
@@ -539,6 +621,18 @@ function HarborApp() {
               color: "teal",
             },
             {
+              label: t("overview_stat_available_auctions", "Available auctions"),
+              value: live.length + lots.filter((lot) => lot.status === "scheduled").length,
+              icon: Gavel,
+              color: "blue",
+            },
+            {
+              label: t("overview_stat_active_bids", "Active bids"),
+              value: new Set(bids.filter((bid) => activeRound(bid)).map((bid) => bid.lot_id)).size,
+              icon: Layers,
+              color: "teal",
+            },
+            {
               label: t("overview_stat_bids_placed", "Bids placed"),
               value: bids.length,
               sub: t(
@@ -553,6 +647,13 @@ function HarborApp() {
               label: t("overview_stat_won_lots", "Won lots"),
               value: won.length,
               icon: ShieldCheck,
+              color: "purple",
+            },
+            {
+              label: t("overview_stat_completed_purchases", "Completed purchases"),
+              value: paidInvoices.length,
+              sub: `LKR ${money(paidInvoices.reduce((sum, lot) => sum + Number(lot.final_price || 0), 0))}`,
+              icon: CheckCircle2,
               color: "purple",
             },
             {
@@ -597,6 +698,7 @@ function HarborApp() {
                     "helper_offline_banner",
                     "You’re offline. Sellers can save catch drafts here. Bidding requires a live server connection.",
                   )}
+                  {role !== "seller" && <span>{t("workspace_offline_snapshot", "Displayed data is from your last connection. Reconnect for current status and to make changes.")}</span>}
                 </div>
               )}
               {error && (
@@ -636,6 +738,7 @@ function HarborApp() {
                   }}
                   toast={toast}
                   online={online}
+                  onDashboardRefresh={refresh}
                 />
               )}
               {catchForm && (
@@ -661,6 +764,9 @@ function HarborApp() {
             </>
           }
         >
+          {draftStore.drafts.some((draft) => draft.state === "syncing") && (
+            <p className="alert" role="status">{t("draft_syncing", "Synchronizing catch drafts…")}</p>
+          )}
           {pendingDrafts.length > 0 && (
             <div className="alert">
               <RefreshCw size={18} />
@@ -679,10 +785,13 @@ function HarborApp() {
               </button>
             </div>
           )}
-          {page === "overview" && (
+          {!hasWorkspaceData && online && !error && page === "overview" && (
+            <LoadingIndicator text={t("workspace_loading", "Loading dashboard data…")} />
+          )}
+          {page === "overview" && (hasWorkspaceData || !online || error) && (
             <OverviewScreen
               role={role}
-              stats={stats}
+              stats={hasWorkspaceData ? stats : []}
               own={own}
               live={live}
               visible={visible}
@@ -692,16 +801,25 @@ function HarborApp() {
               onRegisterCatch={() => setCatchForm({})}
             />
           )}
-          {page === "auctions" && (
+          {["auctions", "live", "myAuctions"].includes(page) && (
             <AuctionsScreen
+              key={page}
               role={role}
-              lots={lots}
+              lots={page === "live" ? live : page === "myAuctions" ? own : lots}
+              title={page === "live" ? t("status_live", "Live auctions") : page === "myAuctions" ? t("nav_myAuctions", "My auctions") : undefined}
               search={search}
               setSearch={setSearch}
               onSelectLot={setSelected}
             />
           )}
-          {page === "catches" && (
+          {page === "boats" && (
+            <BoatsScreen boats={boats} role={role} onEditProfile={() => go("settings")} />
+          )}
+          {page === "catches" && role === "admin" && (
+            <AuctionsScreen role={role} lots={lots} search={search} setSearch={setSearch}
+              mode="catches" title={t("admin_catch_management", "Catch management")} onSelectLot={setSelected} />
+          )}
+          {page === "catches" && role === "seller" && (
             <CatchesScreen
               user={user}
               role={role}
@@ -729,18 +847,23 @@ function HarborApp() {
               role={role}
             />
           )}
-          {page === "payments" && (
+          {["payments", "sales", "purchases"].includes(page) && (
             <PaymentsScreen
+              key={`${page}${location.search}`}
               invoices={invoices}
               role={role}
               onOpen={setSelected}
+              title={page === "sales" ? t("nav_sales", "Sales history") : page === "purchases" ? t("nav_purchases", "Purchase history") : undefined}
+              onRefresh={refresh}
+              defaultStatus={page === "purchases" ? "Paid" : "all"}
+              initialSearch={new URLSearchParams(location.search).get("lot") || ""}
             />
           )}
           {page === "users" && (
             <UsersScreen users={users} run={run} busy={busy} />
           )}
           {page === "reports" && (
-            <ReportsScreen lots={lots} invoices={invoices} />
+            <ReportsScreen lots={lots} users={users} />
           )}
           {page === "activity" && (
             <ActivityScreen events={events} onRefresh={refresh} />
@@ -1172,30 +1295,56 @@ function CatchForm({ value, user, onClose, run, busy, onDraft, online }) {
   );
 }
 
-function LotModal({ id, user, close, run, busy, onEdit, toast, online }) {
+export function LotModal({ id, user, close, run, busy, onEdit, toast, online, onDashboardRefresh, initialData = null, initialPayments = [], initialTab = "details" }) {
   const { lang, t } = useLanguage();
-  const [data, setData] = useState(null),
+  const paymentStorageKey = `harborx.payment-intent.${user.id}.${id}`;
+  const [paymentStored] = useState(() => readFinancialIntent(() => globalThis.localStorage, paymentStorageKey, "payment"));
+  const [paymentIntent, setPaymentIntent] = useState(paymentStored.intent);
+  const [paymentStorageError, setPaymentStorageError] = useState(paymentStored.error);
+  const [financialRefreshWarning, setFinancialRefreshWarning] = useState(false);
+  const [financialConfirmation, setFinancialConfirmation] = useState("");
+  const [paymentPending, setPaymentPending] = useState(false);
+  const paymentLock = useRef(false);
+  const [correctionPayment, setCorrectionPayment] = useState(null);
+  const [correctionAmount, setCorrectionAmount] = useState("");
+  const [correctionRetained, setCorrectionRetained] = useState(false);
+  const [correctionIntent, setCorrectionIntent] = useState(null);
+  const [correctionStorageError, setCorrectionStorageError] = useState(false);
+  const [correctionBusy, setCorrectionBusy] = useState(false);
+  const [extensions, setExtensions] = useState([]);
+  const [extensionHistoryState, setExtensionHistoryState] = useState("loading");
+  const [historical, setHistorical] = useState(null);
+  const correctionLock = useRef(false);
+  const [data, setData] = useState(initialData),
     [error, setError] = useState(""),
-    [tab, setTab] = useState("details"),
+    [tab, setTab] = useState(initialTab),
     [amount, setAmount] = useState(""),
-    [payments, setPayments] = useState([]),
+    [payments, setPayments] = useState(initialPayments),
+    [corrections, setCorrections] = useState([]),
     [weight, setWeight] = useState(""),
     [minutes, setMinutes] = useState(10),
     [action, setAction] = useState(""),
     [reason, setReason] = useState("");
-  const load = useCallback(async () => {
+  const load = useCallback(async (strict = false) => {
     try {
       const d = await api(`/lots/${id}`);
       setData(d);
       setError("");
       if (d.lot.status === "closed") {
-        const p = await api(`/lots/${id}/payments`).catch(() => ({
-          payments: [],
-        }));
+        setExtensionHistoryState("loading");
+        let p;
+        try { p = await api(`/lots/${id}/payments`); }
+        catch (error) { setExtensionHistoryState("error"); if (strict) throw error; return false; }
         setPayments(p.payments);
+        setCorrections(p.corrections || []);
+        setExtensions(p.extensions || []);
+        setExtensionHistoryState("loaded");
+        setHistorical(p.historical || null);
       }
+      return true;
     } catch (e) {
       setError(e.message);
+      return false;
     }
   }, [id]);
   useEffect(() => {
@@ -1224,6 +1373,9 @@ function LotModal({ id, user, close, run, busy, onEdit, toast, online }) {
     return ok;
   }
   const l = data?.lot,
+    buyerVerified = user.verification_status
+      ? user.verification_status === "verified"
+      : user.verified,
     owner = l?.seller_id === user.id,
     admin = user.role === "admin",
     active = l?.status === "live" && new Date(l.round_ends_at) > new Date(),
@@ -1440,7 +1592,7 @@ function LotModal({ id, user, close, run, busy, onEdit, toast, online }) {
                     </strong>
                     <span>
                       {t("lot_modal_total_sale", "Total sale: LKR {total}", {
-                        total: money(l.final_price),
+                        total: financialAmount(l.final_price),
                       })}
                     </span>
                   </div>
@@ -1743,10 +1895,11 @@ function LotModal({ id, user, close, run, busy, onEdit, toast, online }) {
             {tab === "timeline" && <ActivityList events={data.events} />}
             {tab === "payments" && (
               <>
+                <PaymentHistoricalInfo historical={historical} />
                 <div className="invoice-summary">
                   <div>
                     <small>{t("payments_stat_turnover", "Sale total")}</small>
-                    <strong>LKR {money(l.final_price)}</strong>
+                    <strong>LKR {financialAmount(l.final_price)}</strong>
                   </div>
                   <div>
                     <small>
@@ -1754,14 +1907,14 @@ function LotModal({ id, user, close, run, busy, onEdit, toast, online }) {
                         rate: l.commission_rate,
                       })}
                     </small>
-                    <strong>LKR {money(l.commission)}</strong>
+                    <strong>LKR {financialAmount(l.commission)}</strong>
                   </div>
                   <div>
                     <small>
                       {t("lot_modal_seller_proceeds", "Seller proceeds")}
                     </small>
                     <strong>
-                      LKR {money(Number(l.final_price) - Number(l.commission))}
+                      LKR {financialAmount(l.seller_net)}
                     </strong>
                   </div>
                   <div>
@@ -1770,28 +1923,46 @@ function LotModal({ id, user, close, run, busy, onEdit, toast, online }) {
                         date: date(l.payment_due_at),
                       })}
                     </small>
-                    <strong>LKR {money(l.balance)}</strong>
+                    <strong>LKR {financialAmount(l.balance)}</strong>
                     <Badge status={l.payment_status} />
                   </div>
                 </div>
-                {admin && l.balance > 0 && (
+                {financialRefreshWarning && <p role="alert">{t("financial_refresh_failed")}</p>}
+                {financialConfirmation && <p role="status">{financialConfirmation}</p>}
+                {admin && paymentStorageError && !(l.balance > 0 || paymentIntent) && <p role="alert">{t("pay_storage", "Cannot safely retain the payment retry. Check browser storage.")}</p>}
+                {admin && <DeadlineExtension lot={l} user={user} online={online} onRefresh={async () => { const loaded = await load(true); const refreshed = await onDashboardRefresh?.(); if (!loaded || !refreshed) throw new Error("Refresh failed"); }} />}
+                {admin && (l.balance > 0 || paymentIntent) && (
                   <form
                     className="payment-form"
                     onSubmit={async (e) => {
                       e.preventDefault();
-                      const form = e.currentTarget,
-                        f = new FormData(form);
-                      if (
-                        await mutate(
-                          "payments",
-                          {
-                            amount: Number(f.get("amount")),
-                            reference: f.get("reference"),
-                          },
-                          "Payment recorded.",
-                        )
-                      )
-                        form.reset();
+                      if (paymentLock.current || paymentStorageError || !online || !navigator.onLine) return;
+                      const form = e.currentTarget, f = new FormData(form);
+                      const value = String(f.get("amount"));
+                      const reference = String(f.get("reference")).trim();
+                      const method = String(f.get("method"));
+                      if (!/^\d+(?:\.\d{1,2})?$/.test(value) || Number(value) <= 0 || reference.length < 3 || !["cash", "bank_transfer"].includes(method)) { toast(t("pay_invalid", "Enter a valid payment amount, method and reference."), "error"); return; }
+                      const stored = readFinancialIntent(() => globalThis.localStorage, paymentStorageKey, "payment");
+                      if (stored.error) { setPaymentStorageError(true); toast(t("pay_storage", "Cannot safely retain the payment retry. Check browser storage."), "error"); return; }
+                      const existing = stored.intent || paymentIntent;
+                      let intent;
+                      try { intent = paymentIntentForSubmission({ existing, amount: value, reference, method, balance: l.outstanding_balance, createKey: createId }); }
+                      catch { if (existing) setPaymentIntent(existing); toast(existing ? t("pay_conflict", "This payment request key was used for different data.") : t("pay_over", "Payment exceeds the outstanding balance."), "error"); return; }
+                      try { localStorage.setItem(paymentStorageKey, JSON.stringify(intent)); } catch { toast(t("pay_storage", "Cannot safely retain the payment retry. Check browser storage."), "error"); return; }
+                      setPaymentIntent(intent);
+                      paymentLock.current = true;
+                      setPaymentPending(true);
+                      let responseStatus;
+                      setFinancialRefreshWarning(false);
+                      setFinancialConfirmation("");
+                      const ok = await run(async () => { try { await api(`/lots/${id}/payments`, { method: "POST", body: intent }); } catch (error) { responseStatus = error.status; error.message = error.message === "This payment exceeds the outstanding balance." ? t("pay_over", "Payment exceeds the outstanding balance.") : error.message === "Payment request key already used with different data." ? t("pay_conflict", "This payment request key was used for different data.") : t("pay_failed", "Could not record the payment. Please try again."); throw error; } }, t("pay_success", "Payment recorded successfully."), () => setFinancialRefreshWarning(true));
+                      if (ok) setFinancialConfirmation(t("pay_success", "Payment recorded successfully."));
+                      const retain = retainFinancialIntent({ previouslyUnresolved: Boolean(existing), confirmed: ok, status: responseStatus });
+                      if (!retain) { try { localStorage.removeItem(paymentStorageKey); setPaymentIntent(null); } catch { setPaymentStorageError(true); toast(t("pay_storage", "Cannot safely retain the payment retry. Check browser storage."), "error"); } }
+                      if (ok) { form.reset(); if (!(await load(true))) setFinancialRefreshWarning(true); }
+                      else if (retain) toast(t("pay_uncertain", "Payment status is uncertain. Retry the same payment to reconcile it."), "error");
+                      setPaymentPending(false);
+                      paymentLock.current = false;
                     }}
                   >
                     <h3>
@@ -1814,9 +1985,11 @@ function LotModal({ id, user, close, run, busy, onEdit, toast, online }) {
                           type="number"
                           required
                           min="0.01"
-                          max={l.balance}
+                          max={paymentIntent ? undefined : l.balance}
                           step="0.01"
-                          placeholder={money(l.balance)}
+                          placeholder={financialAmount(l.balance)}
+                          defaultValue={paymentIntent?.amount ?? ""}
+                          readOnly={Boolean(paymentIntent)}
                         />
                       </label>
                       <label>
@@ -1830,12 +2003,24 @@ function LotModal({ id, user, close, run, busy, onEdit, toast, online }) {
                           minLength={3}
                           maxLength={100}
                           placeholder="BANK-001"
+                          defaultValue={paymentIntent?.reference ?? ""}
+                          readOnly={Boolean(paymentIntent)}
                         />
                       </label>
+                      <label>{t("phase4_method", "Payment method")}
+                        <select name="method" defaultValue={paymentIntent?.method || "cash"} disabled={Boolean(paymentIntent)}>
+                          <option value="cash">{t("phase4_cash", "Cash")}</option>
+                          <option value="bank_transfer">{t("phase4_bank", "Bank transfer")}</option>
+                        </select>
+                        {paymentIntent && <input type="hidden" name="method" value={paymentIntent.method} />}
+                      </label>
                     </div>
-                    <button className="btn primary" disabled={busy}>
+                    {!online && <p role="alert">{t("phase4_offline", "A live connection is required to record payments.")}</p>}
+                    {paymentStorageError && <p role="alert">{t("pay_storage", "Cannot safely retain the payment retry. Check browser storage.")}</p>}
+                    {paymentIntent && <p role="alert">{t("phase4_uncertain", "Payment status is uncertain. Retry this payment before starting another.")}</p>}
+                    <button className="btn primary" disabled={busy || paymentPending || paymentStorageError || !online}>
                       <Plus size={15} />
-                      {t("action_record_payment", "Record payment")}
+                      {paymentPending ? t("pay_recording", "Recording…") : paymentIntent ? t("phase4_retry", "Retry payment") : t("action_record_payment", "Record payment")}
                     </button>
                   </form>
                 )}
@@ -1846,19 +2031,23 @@ function LotModal({ id, user, close, run, busy, onEdit, toast, online }) {
                         <tr>
                           <th>{t("lot_modal_th_reference", "Reference")}</th>
                           <th>{t("lot_modal_th_amount", "Amount (LKR)")}</th>
+                          <th>{t("phase4_effective", "Effective amount")}</th><th>{t("phase4_method", "Payment method")}</th>
                           <th>
                             {t("lot_modal_th_recorded_by", "Recorded by")}
                           </th>
                           <th>{t("lot_modal_th_date", "Date")}</th>
+                          {admin && <th>{t("phase4_history", "Correction history")}</th>}
                         </tr>
                       </thead>
                       <tbody>
                         {payments.map((p) => (
                           <tr key={p.id}>
                             <td>{p.reference}</td>
-                            <td>{money(p.amount)}</td>
+                            <td>LKR {financialAmount(p.amount)}</td>
+                            <td>LKR {financialAmount(p.effective_amount)}</td><td>{p.method === "cash" ? t("phase4_cash", "Cash") : p.method === "bank_transfer" ? t("phase4_bank", "Bank transfer") : t("phase4_legacy", "Legacy payment")}</td>
                             <td>{p.recorded_by}</td>
                             <td>{date(p.created_at)}</td>
+                            {admin && <td><button type="button" className="btn secondary" onClick={() => { const stored = readFinancialIntent(() => globalThis.localStorage, `harborx.correction-intent.${user.id}.${id}.${p.id}`, "correction"); setCorrectionPayment(p); setCorrectionIntent(stored.intent); setCorrectionAmount(stored.intent ? String(stored.intent.corrected_amount) : ""); setCorrectionStorageError(stored.error); setCorrectionRetained(Boolean(stored.intent) || stored.error); }}>{t("corr_title", "Correct payment")}</button></td>}
                           </tr>
                         ))}
                       </tbody>
@@ -1871,6 +2060,71 @@ function LotModal({ id, user, close, run, busy, onEdit, toast, online }) {
                       "No payment receipts recorded yet.",
                     )}
                   </p>
+                )}
+                {admin && correctionPayment && (
+                  <form className="confirmation-panel" onSubmit={async (event) => {
+                    event.preventDefault();
+                    if (correctionLock.current || correctionStorageError || !online || !navigator.onLine) return;
+                    const form = event.currentTarget, fields = new FormData(form);
+                    const amount = String(fields.get("corrected_amount")), reason = String(fields.get("reason")).trim();
+                    if (!/^\d+(?:\.\d{1,2})?$/.test(amount) || reason.length < 5) { toast(t("corr_invalid", "Enter a valid amount and a reason of at least five characters."), "error"); return; }
+                    const cents = (v) => { const [a, b = ""] = String(v).split("."); return BigInt(a) * 100n + BigInt((b + "00").slice(0, 2)); };
+                    const key = `harborx.correction-intent.${user.id}.${id}.${correctionPayment.id}`;
+                    let intent, previouslyUnresolved;
+                    try {
+                      const stored = readFinancialIntent(() => globalThis.localStorage, key, "correction");
+                      if (stored.error) throw new Error("Storage unavailable");
+                      intent = stored.intent;
+                      previouslyUnresolved = Boolean(intent);
+                      if (!intent && cents(amount) === 0n && !window.confirm(t("corr_reverse_warning", "Reverse this payment? Its effective amount becomes zero, the original record remains, the balance may increase, and the reversal is permanently audited."))) return;
+                      try { intent = correctionIntentForSubmission({ existing: intent, amount, reason, effective: correctionPayment.effective_amount, balance: l.outstanding_balance, createKey: createId }); }
+                      catch (error) { toast(error.message.startsWith("Retry") ? t("corr_conflict", "Retry the unresolved correction with its original amount and reason.") : t("corr_balance_error", "The correction is unchanged or exceeds the invoice balance."), "error"); return; }
+                      localStorage.setItem(key, JSON.stringify(intent));
+                      setCorrectionIntent(intent);
+                    } catch { toast(t("corr_storage", "Cannot safely retain the correction retry."), "error"); return; }
+                    correctionLock.current = true; setCorrectionBusy(true);
+                    let responseStatus;
+                    setFinancialRefreshWarning(false);
+                    setFinancialConfirmation("");
+                    const ok = await run(async () => { try { await api(`/lots/${id}/payments/${correctionPayment.id}/corrections`, { method: "POST", body: intent }); } catch (error) { responseStatus = error.status; error.message = error.message === "Payment not found." ? t("corr_missing", "Payment not found.") : error.message === "Correction request key already used with different data." ? t("corr_key_conflict", "This correction request key was used for different data.") : error.message === "Correction is unchanged or exceeds the outstanding balance." ? t("corr_balance_error", "The correction is unchanged or exceeds the invoice balance.") : t("corr_failed", "Could not correct the payment. Please try again."); throw error; } }, t("corr_success", "Payment correction recorded."), () => setFinancialRefreshWarning(true));
+                    if (ok) setFinancialConfirmation(t("corr_success", "Payment correction recorded."));
+                    const retain = retainFinancialIntent({ previouslyUnresolved, confirmed: ok, status: responseStatus });
+                    let cleanupFailed = false;
+                    if (!retain) { try { localStorage.removeItem(key); setCorrectionIntent(null); } catch { cleanupFailed = true; setCorrectionStorageError(true); toast(t("corr_storage", "Cannot safely retain the correction retry."), "error"); } }
+                    setCorrectionRetained(retain);
+                    if (ok) { if (!cleanupFailed) setCorrectionPayment(null); if (!(await load(true))) setFinancialRefreshWarning(true); }
+                    else if (retain) toast(t("corr_uncertain", "Correction status is uncertain. Retry the same correction."), "error");
+                    correctionLock.current = false; setCorrectionBusy(false);
+                  }}>
+                    <h3>{t("corr_title", "Correct payment")}: {correctionPayment.reference}</h3>
+                    <p>{t("corr_original", "Original payment amount")}: LKR {financialAmount(correctionPayment.amount)} · {t("corr_current", "Current effective amount")}: LKR {financialAmount(correctionPayment.effective_amount)} · {t("corr_outstanding", "Outstanding balance")}: LKR {financialAmount(l.outstanding_balance)}</p>
+                    <label>{t("corr_amount", "Corrected amount")} (LKR)<input name="corrected_amount" type="number" min="0" step="0.01" required value={correctionAmount} readOnly={Boolean(correctionIntent)} onChange={(e) => setCorrectionAmount(e.target.value)} /></label>
+                    {correctionRetained ? <p>{t("correction_retry_preview", "An unresolved correction must be confirmed by the server; no balance estimate is shown.")}</p> : correctionAmount && (() => { try { return <p>{t("correction_estimate", "Estimated outstanding balance (subject to server confirmation)")}: LKR {financialAmount(correctionBalancePreview({ amount: correctionAmount, effective: correctionPayment.effective_amount, balance: l.outstanding_balance }))}</p>; } catch { return <p role="alert">{t("correction_preview_invalid", "Enter a valid amount that does not exceed the invoice balance.")}</p>; } })()}
+                    <label>{t("corr_reason", "Correction reason")}<input key={correctionPayment.id} name="reason" required minLength={5} maxLength={500} defaultValue={correctionIntent?.reason || ""} readOnly={Boolean(correctionIntent)} placeholder={t("corr_reason_hint", "Explain the correction")} /></label>
+                    {!online && <p role="alert">{t("corr_offline", "A live connection is required to correct a payment.")}</p>}
+                    {correctionStorageError && <p role="alert">{t("corr_storage", "Cannot safely retain the correction retry.")}</p>}
+                    <button className="btn primary" disabled={busy || correctionBusy || correctionStorageError || !online}>{correctionBusy ? t("corr_submitting", "Submitting…") : correctionRetained ? t("corr_retry", "Retry correction") : t("corr_confirm", "Confirm correction")}</button>
+                    <button type="button" className="btn secondary" disabled={correctionBusy} onClick={() => setCorrectionPayment(null)}>{t("corr_cancel", "Cancel correction")}</button>
+                  </form>
+                )}
+                {corrections.length > 0 && (
+                  <section aria-label={t("phase4_history", "Correction history")}>
+                    <h3>{t("phase4_history", "Correction history")}</h3>
+                    <div className="table-wrap"><table><thead><tr><th>{t("corr_payment", "Payment")}</th><th>{t("corr_previous", "Previous amount")}</th><th>{t("corr_amount", "Corrected amount")}</th><th>{t("corr_reason", "Correction reason")}</th><th>{t("corr_recorded_by", "Recorded by")}</th><th>{t("corr_date", "Date")}</th></tr></thead>
+                      <tbody>{corrections.map((correction) => <tr key={correction.id}><td>{payments.find((payment) => payment.id === correction.payment_id)?.reference || correction.payment_id}</td><td>LKR {financialAmount(correction.previous_amount)}</td><td>LKR {financialAmount(correction.corrected_amount)}</td><td>{correction.reason}</td><td>{correction.recorded_by}</td><td>{date(correction.created_at)}</td></tr>)}</tbody>
+                    </table></div>
+                  </section>
+                )}
+                {admin && (
+                  <section aria-label={t("extension_history", "Deadline extension history")}>
+                    <h3>{t("extension_history", "Deadline extension history")}</h3>
+                    {extensionHistoryState === "loading" && <p role="status">{t("commission_loading", "Loading…")}</p>}
+                    {extensionHistoryState === "error" && <p role="alert">{t("extension_history_error")}</p>}
+                    {extensionHistoryState === "loaded" && extensions.length === 0 && <p>{t("extension_history_empty")}</p>}
+                    {extensionHistoryState === "loaded" && extensions.length > 0 && <div className="table-wrap"><table><thead><tr><th>{t("extension_previous", "Previous deadline")}</th><th>{t("extension_new", "New deadline")}</th><th>{t("extension_reason", "Extension reason")}</th><th>{t("corr_date", "Date")}</th></tr></thead>
+                      <tbody>{extensions.map((extension) => <tr key={extension.id}><td>{date(extension.previous_deadline)}</td><td>{date(extension.new_deadline)}</td><td>{extension.reason}</td><td>{date(extension.created_at)}</td></tr>)}</tbody>
+                    </table></div>}
+                  </section>
                 )}
               </>
             )}

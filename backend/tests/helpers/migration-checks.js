@@ -41,6 +41,55 @@ export function migrationChecks(makeRaw, kind) {
       await db.close();
     }
   });
+  test(`${kind}: upgrades the earlier photo migration without losing photos`, async () => {
+    const db = await makeRaw();
+    const dir = mkdtempSync(join(tmpdir(), "harborx-photo-migration-"));
+    try {
+      const migrations = new URL("../../src/migrations/", import.meta.url);
+      for (const name of [
+        "001_initial_schema.sql",
+        "002_add_rejected_status.sql",
+        "003_buyer_verification.sql",
+        "004_auction_operator_permissions.sql",
+        "005_auth_sessions.sql",
+      ]) {
+        copyFileSync(new URL(name, migrations), join(dir, name));
+      }
+      copyFileSync(
+        new URL("011_add_lot_photos.sql", migrations),
+        join(dir, "006_add_lot_photos.sql"),
+      );
+      await migrate(db, { migrationsDirectory: pathToFileURL(`${dir}/`) });
+      const seller = "00000000-0000-0000-0000-000000000003";
+      const lot = "00000000-0000-0000-0000-000000000004";
+      await db.query(
+        "INSERT INTO users(id,name,email,password_hash,role) VALUES ($1,'Seller','seller@example.invalid','test','seller')",
+        [seller],
+      );
+      await db.query(
+        "INSERT INTO lots(id,code,seller_id,species,grade,weight,base_price,harbor,arrival_at) VALUES ($1,'PHOTO-1',$2,'Tuna','A',1,100,'Galle',NOW())",
+        [lot, seller],
+      );
+      await db.query(
+        "INSERT INTO lot_photos(lot_id,version,mime_type,content) VALUES ($1,$1,'image/png',decode('010203','hex'))",
+        [lot],
+      );
+      await migrate(db);
+      assert.deepEqual(await migrate(db), []);
+      const { rows } = await db.query(
+        "SELECT name FROM schema_migrations WHERE name LIKE '%lot_photos.sql'",
+      );
+      assert.deepEqual(rows, [{ name: "011_add_lot_photos.sql" }]);
+      const photo = await db.query(
+        "SELECT encode(content,'hex') AS content FROM lot_photos WHERE lot_id=$1",
+        [lot],
+      );
+      assert.equal(photo.rows[0].content, "010203");
+    } finally {
+      await db.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
   test(`${kind}: existing schema baselines without changing records`, async () => {
     const db = await makeRaw();
     try {

@@ -13,7 +13,7 @@ async function navigate(page, name) {
     .click();
 }
 
-for (const width of [375, 768, 1440]) {
+for (const width of [320, 375, 768, 1440]) {
   for (const role of ["seller", "buyer", "admin"]) {
     test(`${role} operational workspace at ${width}px`, async ({
       page,
@@ -51,10 +51,10 @@ for (const width of [375, 768, 1440]) {
 
       const pages =
         role === "seller"
-          ? ["My catches", "Auctions", "Payments"]
+          ? ["My catches", "My boats", "Auctions", "My auctions", "Sales history", "Payments"]
           : role === "buyer"
-            ? ["Auctions", "My bids", "Won lots", "Payments"]
-            : ["Auctions", "User management", "Payments", "Reports"];
+            ? ["Auctions", "Live auctions", "My bids", "Won lots", "Purchase history", "Payments"]
+            : ["Auctions", "Catch management", "User management", "Boats", "Payments", "Reports"];
       for (const name of pages) {
         await navigate(page, name);
         await expect(page.locator("#main-content h1")).toBeVisible();

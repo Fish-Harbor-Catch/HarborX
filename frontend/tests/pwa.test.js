@@ -26,6 +26,7 @@ test("manifest has stable identity, standalone scope and real correctly sized ic
 test("shell caching excludes API navigation, runtime data and automatic update activation", async () => {
   assert.ok(pwaOptions.workbox.navigateFallbackDenylist.some(pattern => pattern.test("/api/auth/me")));
   assert.ok(pwaOptions.workbox.navigateFallbackDenylist.some(pattern => pattern.test("/api")));
+  assert.ok(pwaOptions.workbox.navigateFallbackDenylist.some(pattern => pattern.test("/googleownership.html")));
   assert.equal(pwaOptions.workbox.navigateFallback, "index.html");
   assert.deepEqual(pwaOptions.workbox.runtimeCaching, []);
   assert.equal(pwaOptions.workbox.skipWaiting, false);

@@ -29,6 +29,7 @@ export function Sidebar({
   liveCount = 0,
   hasUnverifiedBuyers = false,
   onRulesClick,
+  onRegisterCatch,
   className = "",
   ...props
 }) {

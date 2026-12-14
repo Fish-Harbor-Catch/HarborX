@@ -1,0 +1,74 @@
+name: Azure staging bootstrap image
+on:
+  workflow_dispatch:
+    inputs:
+      release_sha:
+        description: Reviewed current sprint-2-dev SHA with successful push CI
+        required: true
+        type: string
+      ci_run_id:
+        description: Successful CI run ID for that SHA
+        required: true
+        type: string
+permissions: {}
+concurrency:
+  group: harborx-azure-staging
+  cancel-in-progress: false
+jobs:
+  publish:
+    # Run only the reviewed workflow on the default branch, never a feature/PR ref.
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: staging
+    permissions:
+      contents: read
+      actions: read
+      packages: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_SHA: ${{ inputs.release_sha }}
+      CI_RUN_ID: ${{ inputs.ci_run_id }}
+      GHCR_IMAGE: ${{ vars.GHCR_IMAGE }}
+      PUBLIC_IMAGE_APPROVED_SHA: ${{ vars.PUBLIC_IMAGE_APPROVED_SHA }}
+      PUBLIC_IMAGE_REVIEWED_SHA: ${{ vars.PUBLIC_IMAGE_REVIEWED_SHA }}
+      PUBLIC_IMAGE_REVIEW_REFERENCE: ${{ vars.PUBLIC_IMAGE_REVIEW_REFERENCE }}
+    steps:
+      - name: Verify trusted release before checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_SHA" =~ ^[0-9a-f]{40}$ && "$CI_RUN_ID" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CI_RUN_ID" | jq -e \
+            --arg sha "$RELEASE_SHA" --arg repo "$GITHUB_REPOSITORY" '
+            .path == ".github/workflows/ci.yml" and .event == "push" and
+            .head_branch == "sprint-2-dev" and .head_sha == $sha and
+            .head_repository.full_name == $repo and
+            .status == "completed" and .conclusion == "success"' > /dev/null
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/sprint-2-dev" --jq .object.sha)" = "$RELEASE_SHA"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_sha }}
+          persist-credentials: false
+      - name: Publish approved bootstrap image
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set +x
+          set -euo pipefail
+          umask 077
+          source .github/scripts/staging-release.sh
+          source .github/scripts/publish-staging-image.sh
+          trap cleanup_registry EXIT
+          fresh
+          publish_image
+          mkdir -p "$RUNNER_TEMP/publication"
+          jq -n --arg sha "$RELEASE_SHA" --arg image "$image" '{sha:$sha,image:$image}' > "$RUNNER_TEMP/publication/image.json"
+          printf 'Bootstrap image: `%s`\nReview: %s\n' "$image" "$PUBLIC_IMAGE_REVIEW_REFERENCE" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: harborx-bootstrap-image
+          path: ${{ runner.temp }}/publication/image.json
+          retention-days: 7
+          if-no-files-found: error
