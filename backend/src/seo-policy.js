@@ -3,10 +3,25 @@ export const SITE_URL = "https://harborx.duckdns.org";
 export const HOME_TITLE = "HarborX | Fish Harbor Auctions in Sri Lanka";
 export const HOME_DESCRIPTION =
   "HarborX connects Sri Lanka’s fishing communities with digital tools for catch registration, harbor auctions and transparent trade.";
+const publicSections = {
+  "/about": "About Us",
+  "/services": "Services",
+  "/gallery": "Gallery",
+  "/contact": "Contact Us",
+  "/how-it-works": "How It Works",
+};
 export function pageSeo(path) {
   if (path.length > 1) path = path.replace(/\/$/, "");
   if (path === "/")
     return { title: HOME_TITLE, description: HOME_DESCRIPTION, index: true };
+  const section = path.replace(/\/+$/, "").toLowerCase();
+  if (Object.hasOwn(publicSections, section))
+    return {
+      title: `${publicSections[section]} | HarborX`,
+      description: "Explore HarborX and fish harbor auctions in Sri Lanka.",
+      index: false,
+      notFound: false,
+    };
   const names = {
     "/login": "Sign in",
     "/register": "Create an account",

@@ -1,74 +1,33 @@
 import React, { useEffect } from "react";
 import { Navigate, useLocation } from "react-router";
-import Navbar from "./components/Navbar.jsx";
-import Footer from "./components/Footer.jsx";
-import HomeContent from "./HomeContent.jsx";
-import {
-  About,
-  Contact,
-  Gallery,
-  HowItWorks,
-  Services,
-} from "./PublicSections.jsx";
+import PublicHomeLayout from "./PublicHomeLayout.jsx";
 import PwaStatus from "../../PwaStatus.jsx";
 import { pagePath } from "../../app/route-config.js";
-import { useLanguage } from "./language.js";
-import { usePublicTheme } from "./usePublicTheme.js";
 import { normalizePublicPath, PUBLIC_PATHS } from "./routes.js";
+import { usePublicTheme } from "./usePublicTheme.js";
 import "./public-home.css";
 
-const pages = {
-  "/": HomeContent,
-  "/services": Services,
-  "/gallery": Gallery,
-  "/about": About,
-  "/contact": Contact,
-  "/how-it-works": HowItWorks,
-};
-
+// Uses the application's existing router, session and language provider.
 export default function PublicHomePage({ user }) {
-  const { pathname, search, hash } = useLocation();
+  const { hash, pathname, search } = useLocation();
   const path = normalizePublicPath(pathname);
-  const { language, nav } = useLanguage();
   const { dark, toggleTheme } = usePublicTheme();
-  const title =
-    path === "/"
-      ? "HarborX — From our harbors, to new horizons"
-      : `${nav[PUBLIC_PATHS.indexOf(path)]} | HarborX`;
   const marketplacePath = user ? pagePath(user.role, "auctions") : "/login";
+  const section = `/${hash.slice(1)}`;
+  const legacySection = path === "/" && hash && PUBLIC_PATHS.includes(section);
   useEffect(() => {
-    const previous = document.title;
-    document.title = title;
-    return () => {
-      document.title = previous;
-    };
-  }, [title]);
-
-  const previousSection = `/${hash.slice(1)}`;
-  if (path === "/" && hash && PUBLIC_PATHS.includes(previousSection))
-    return <Navigate to={{ pathname: previousSection, search }} replace />;
-
-  const Page = pages[path];
+    if (!hash || legacySection) return;
+    const frame = requestAnimationFrame(() => {
+      document.getElementById(hash.slice(1))?.scrollIntoView();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [hash, legacySection, path]);
+  if (legacySection)
+    return <Navigate to={{ pathname: section, search }} replace />;
   return (
-    <div className="hx-public" data-theme={dark ? "dark" : "light"}>
-      <a href="#public-main" className="skip-link" tabIndex={0}>
-        Skip to main content
-      </a>
-      <Navbar dark={dark} toggleTheme={toggleTheme} />
-      {language !== "en" && (
-        <div className="translation-note">
-          {path === "/"
-            ? "Navigation and the introduction are translated. Other homepage content is in English."
-            : "Navigation is translated. This page’s content is in English."}
-        </div>
-      )}
-      <main id="public-main" tabIndex={-1}>
-        <Page marketplacePath={marketplacePath} />
-      </main>
-      {(path === "/" || path === "/about") && (
-        <Footer marketplacePath={marketplacePath} />
-      )}
+    <>
+      <PublicHomeLayout path={path} marketplacePath={marketplacePath} dark={dark} toggleTheme={toggleTheme} />
       <PwaStatus />
-    </div>
+    </>
   );
 }

@@ -208,7 +208,7 @@ test("switching accounts in another window locks the previous seller workspace",
   const other = await context.newPage();
   await other.goto("/seller/dashboard");
   await expect(other.getByRole("button", { name: "Sign out", exact: true })).toBeVisible();
-  await other.getByRole("button", { name: "Sign out", exact: true }).click();
+  await other.getByRole("button", { name: "Sign out", exact: true }).click(); await other.getByRole("dialog", { name: "Sign out?", exact: true }).getByRole("button", { name: "Sign out", exact: true }).click();
   await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
   await signIn(other, "buyer");
   await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();

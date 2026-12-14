@@ -1,8 +1,16 @@
+import { and, inArray, lte, sql } from "drizzle-orm";
+import { authSessions } from "./schema.js";
+
 // Expired session rows are no longer usable. Delete only a bounded batch per run;
 // independent application processes can safely attempt the same cleanup.
 export async function cleanupExpiredSessions(db, batchSize = 500) {
   if (!Number.isInteger(batchSize) || batchSize < 1 || batchSize > 5000) throw new Error('Invalid session cleanup batch size.');
-  const result = await db.query('DELETE FROM auth_sessions WHERE id IN (SELECT id FROM auth_sessions WHERE expires_at <= NOW() ORDER BY expires_at,id LIMIT $1) AND expires_at <= NOW()', [batchSize]);
+  const result = await db.withOrm((orm) => {
+    const expired = lte(authSessions.expires_at, sql`now()`);
+    const batch = orm.select({ id: authSessions.id }).from(authSessions)
+      .where(expired).orderBy(authSessions.expires_at, authSessions.id).limit(batchSize);
+    return orm.delete(authSessions).where(and(inArray(authSessions.id, batch), expired));
+  });
   return result.rowCount ?? result.affectedRows ?? 0;
 }
 

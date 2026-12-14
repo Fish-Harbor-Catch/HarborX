@@ -1,3 +1,4 @@
+-- Legacy database fixture used to verify migration of existing installations.
 CREATE TABLE IF NOT EXISTS users (
  id UUID PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL,
  role TEXT NOT NULL CHECK (role IN ('seller','buyer','admin')), phone TEXT NOT NULL DEFAULT '',

@@ -8,7 +8,7 @@ import { useLanguage } from "../../i18n.jsx";
  * Modernized Activity Timeline component.
  * Displays audit log events with contextual maritime status icons and timestamps.
  */
-export function ActivityList({ events }) {
+export function ActivityList({ events, compact = false }) {
   const { t } = useLanguage();
 
   if (!events || events.length === 0) {
@@ -20,10 +20,10 @@ export function ActivityList({ events }) {
   }
 
   return (
-    <div className="activity-list">
+    <div className={compact ? "activity-list activity-list-compact" : "activity-list"} role="list">
       {events.map((e, i) => (
-        <div className="activity-item" key={`${e.created_at}-${i}`}>
-          <span
+        <div className="activity-item" role="listitem" key={`${e.created_at}-${i}`}>
+          {!compact && <span
             className={`activity-icon ${
               e.action.includes("Payment")
                 ? "teal"
@@ -41,7 +41,7 @@ export function ActivityList({ events }) {
             ) : (
               <Fish size={16} aria-hidden="true" />
             )}
-          </span>
+          </span>}
           <div>
             <strong>{e.action}</strong>
             <p>

@@ -52,7 +52,8 @@ test('report screen renders accessible report sections and period controls', () 
   const html = render(ReportsScreen, {});
   for (const label of ['Financial overview','Report sections','Recorded payment activity']) assert.ok(html.includes(label), label);
   assert.match(html, /name="period"/);
-  assert.match(html, /aria-current="page"/);
+  assert.match(html, /<label>Report sections<select>/);
+  assert.match(html, /<option value="summary" selected="">/);
 });
 test("historical preview renders recorded settlement and unknown attribution", () => {
   const html = render(PaymentHistoricalInfo, { historical: { historical_evidence: "buyer_attribution_unknown", recorded_overdue_occurrences: ["2025-01-01T00:00:00Z"], recorded_settlement_at: "2025-01-02T00:00:00Z", recorded_late_settlement: true } });

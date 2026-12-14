@@ -29,7 +29,7 @@ test('buyer and seller cannot access commission modification in actual settings'
     await page.goto('/login'); await page.getByLabel('Email address').fill(email); await page.getByLabel('Password',{exact:true}).fill(DEMO_PASSWORD); await page.getByRole('button',{name:'Sign in',exact:true}).click(); await expect(page.getByRole('button',{name:'Sign out'})).toBeVisible();
     const more=page.getByRole('button',{name:'More navigation options'}); if(await more.isVisible()) await more.click(); await page.getByRole('complementary',{name:'Harbor navigation'}).getByRole('button',{name:'Settings',exact:true}).click();
     await expect(page.getByRole('button',{name:'Save commission'})).toHaveCount(0); expect(await page.evaluate(async()=> (await fetch('/api/settings/commission',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({rate:5})})).status)).toBe(403);
-    await page.getByRole('button',{name:'Sign out'}).click();
+    await page.getByRole('button',{name:'Sign out'}).click(); await page.getByRole("dialog", { name: "Sign out?", exact: true }).getByRole("button", { name: "Sign out", exact: true }).click();
   }
 });
 

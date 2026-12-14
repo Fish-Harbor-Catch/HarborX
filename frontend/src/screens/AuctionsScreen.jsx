@@ -24,7 +24,7 @@ export function AuctionsScreen({
   );
 
   return (
-    <>
+    <section className="auctions-screen">
       <PageHeader>
         <PageTitle>{t("auctions_title", "Auctions")}</PageTitle>
       </PageHeader>
@@ -38,6 +38,6 @@ export function AuctionsScreen({
         role={role}
         type={mode}
       />
-    </>
+    </section>
   );
 }

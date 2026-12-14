@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 // Browser tests use the real API and built shell with disposable PostgreSQL data.
 import { createDatabase } from "../../backend/src/db.js";
 import { createApp } from "../../backend/src/app.js";

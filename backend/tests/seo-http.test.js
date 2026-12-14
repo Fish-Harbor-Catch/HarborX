@@ -59,6 +59,18 @@ test("real robots and XML sitemap exclude private and hash routes", async () => 
   assert.equal((s.text.match(/<loc>/g) || []).length, 1);
   assert.ok(!s.text.includes("/login"));
 });
+test("direct links to public sections serve the correct app shell", async () => {
+  for (const [path, title] of [
+    ["/about", "About Us"],
+    ["/services", "Services"],
+    ["/gallery", "Gallery"],
+    ["/contact", "Contact Us"],
+    ["/how-it-works", "How It Works"],
+  ]) {
+    const response = await request(app).get(path).expect(200);
+    assert.ok(response.text.includes(`>${title} | HarborX</title>`), path);
+  }
+});
 test("all known private routes and auth shells are noindex and unknown routes are 404", async () => {
   const paths = [
     "/login",
