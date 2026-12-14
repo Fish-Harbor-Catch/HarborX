@@ -26,7 +26,12 @@ export function migrationChecks(makeRaw, kind) {
         "003_buyer_verification.sql",
         "004_auction_operator_permissions.sql",
         "005_auth_sessions.sql",
-        "006_add_lot_photos.sql",
+        "006_commission_settings.sql",
+        "007_payment_methods_idempotency.sql",
+        "008_payment_corrections.sql",
+        "009_payment_deadlines.sql",
+        "010_payment_deadline_extensions.sql",
+        "011_add_lot_photos.sql",
       ]);
       await db.query(
         "INSERT INTO users(id,name,email,password_hash,role) VALUES ('00000000-0000-0000-0000-000000000001','Test','test@example.invalid','test','buyer')",
@@ -34,7 +39,7 @@ export function migrationChecks(makeRaw, kind) {
       await Promise.all([migrate(db), migrate(db)]);
       assert.equal(
         (await db.query("SELECT * FROM schema_migrations")).rows.length,
-        6,
+        11,
       );
       assert.equal((await db.query("SELECT * FROM users")).rows.length, 1);
     } finally {
@@ -103,7 +108,12 @@ export function migrationChecks(makeRaw, kind) {
         "003_buyer_verification.sql",
         "004_auction_operator_permissions.sql",
         "005_auth_sessions.sql",
-        "006_add_lot_photos.sql",
+        "006_commission_settings.sql",
+        "007_payment_methods_idempotency.sql",
+        "008_payment_corrections.sql",
+        "009_payment_deadlines.sql",
+        "010_payment_deadline_extensions.sql",
+        "011_add_lot_photos.sql",
       ]);
       assert.equal(
         (await db.query("SELECT name FROM users")).rows[0].name,

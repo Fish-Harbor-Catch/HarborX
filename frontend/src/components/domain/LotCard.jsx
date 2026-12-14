@@ -1,5 +1,6 @@
 import React from "react";
 import { Ship, MapPin, Clock, ArrowRight } from "lucide-react";
+import { Link } from "react-router";
 import { Timer } from "./Timer.jsx";
 import { Badge } from "../ui/Badge.jsx";
 import { Button } from "../ui/Button.jsx";
@@ -20,7 +21,7 @@ const sampleSpecies = new Set([
  * Modernized Lot Card component for auction catches.
  * Displays artwork, grade, active status badge, pricing, bids, and round timer.
  */
-export function LotCard({ lot: l, onOpen, showSamplePhoto = false }) {
+export function LotCard({ lot: l, onOpen, showSamplePhoto = false, showSettlement = false }) {
   const { t } = useLanguage();
   const active = l.status === "live" && new Date(l.round_ends_at) > new Date();
 
@@ -122,10 +123,15 @@ export function LotCard({ lot: l, onOpen, showSamplePhoto = false }) {
                   round: l.round,
                 })
               : null}
-          </small>
+          </small>}
         </div>
 
         <div className="lot-bottom">
+          {showSettlement && (
+            <Link className="btn text" to={`/buyer/payments?lot=${encodeURIComponent(l.code)}`}>
+              {t("won_view_invoice", "View invoice")}
+            </Link>
+          )}
           {(l.status === "live" || l.status === "scheduled") && (
             <span>
               <Clock size={13} aria-hidden="true" />

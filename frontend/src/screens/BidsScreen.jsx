@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import { ArrowUpRight } from "lucide-react";
 import { Link } from "react-router";
 import {
@@ -127,7 +127,7 @@ export function BidsScreen({ bids = [], user, onSelectLot }) {
           </div>
         ) : (
           <EmptyState
-            title={t("bids_empty_title", "No bids placed yet")}
+            title={onlyLive ? t("bids_no_active", "No active bids") : t("bids_empty_title", "No bids placed yet")}
             action={<Link className="text-btn" to="/buyer/auctions">{t("action_explore_auctions", "View auctions")}</Link>}
           />
         )}

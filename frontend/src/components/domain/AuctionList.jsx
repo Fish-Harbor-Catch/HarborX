@@ -26,6 +26,9 @@ export function AuctionList({
   const [harbor, setHarbor] = useState("all");
   const [sort, setSort] = useState("newest");
   const hasFilters = Boolean(search || harbor !== "all" || status !== "all");
+  const now = Date.now();
+  const matchesStatus = (lot, state) => state === "all" ||
+    (state === "live" ? activeRound(lot, now) : lot.status === state);
 
   const filtered = lots
     .filter(
@@ -62,7 +65,7 @@ export function AuctionList({
           <Search size={17} aria-hidden="true" />
           <input
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => { setSearch(e.target.value); pagination.setPage(1); }}
             placeholder={t(
               "list_search_placeholder",
               "Search fish, lot ID or boat…",
@@ -74,7 +77,7 @@ export function AuctionList({
           <select
             aria-label="Filter by harbor"
             value={harbor}
-            onChange={(e) => setHarbor(e.target.value)}
+            onChange={(e) => { setHarbor(e.target.value); pagination.setPage(1); }}
           >
             <option value="all">{t("list_all_harbors", "All harbors")}</option>
             {availableHarbors.map((h) => {
@@ -108,10 +111,7 @@ export function AuctionList({
         aria-label="Filter by auction status"
       >
         {statusTabList.map((s) => {
-          const count =
-            s === "all"
-              ? lots.length
-              : lots.filter((l) => l.status === s).length;
+          const count = lots.filter((lot) => matchesStatus(lot, s)).length;
           const label =
             s === "all"
               ? t("list_all_lots", "All lots")
@@ -145,6 +145,7 @@ export function AuctionList({
               setSearch("");
               setHarbor("all");
               setStatus("all");
+              pagination.setPage(1);
             }}
           >
             {t("listing_clear", "Clear filters")}
@@ -153,12 +154,13 @@ export function AuctionList({
       )}
       {filtered.length ? (
         <div className="lot-grid">
-          {filtered.map((l) => (
+          {pagination.rows.map((l) => (
             <LotCard
               key={l.id}
               lot={l}
               onOpen={() => onOpen(l.id)}
               showSamplePhoto={showSamplePhotos}
+              showSettlement={type === "won"}
             />
           ))}
         </div>

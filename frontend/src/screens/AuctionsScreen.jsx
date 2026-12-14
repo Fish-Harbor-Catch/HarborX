@@ -26,7 +26,7 @@ export function AuctionsScreen({
   return (
     <section className="auctions-screen">
       <PageHeader>
-        <PageTitle>{t("auctions_title", "Auctions")}</PageTitle>
+        <PageTitle>{title || t("auctions_title", "Auctions")}</PageTitle>
       </PageHeader>
 
       <AuctionList

@@ -1,6 +1,15 @@
 import React, { useState, useEffect, useCallback, useEffectEvent, useRef } from "react";
 import { flushSync } from "react-dom";
 import { recordNavigation } from "./app/navigation-diagnostics.js";
+import { DeadlineExtension } from "./DeadlineExtension.jsx";
+import { PaymentHistoricalInfo } from "./PaymentHistoricalInfo.jsx";
+import {
+  paymentIntentForSubmission,
+  correctionIntentForSubmission,
+  correctionBalancePreview,
+  retainFinancialIntent,
+  readFinancialIntent,
+} from "./payment-retry.js";
 import { CatchPhoto } from "./components/domain/CatchPhoto.jsx";
 import {
   Anchor,
@@ -167,6 +176,7 @@ function HarborApp() {
     setUsers([]);
     setBids([]);
     setSearch("");
+    setHasWorkspaceData(false);
   }
   const toast = useCallback(
     (message, type = "success") => setNotice({ message, type, id: Date.now() }),
@@ -585,10 +595,7 @@ function HarborApp() {
             },
             {
               label: t("overview_stat_active_auctions", "Active auctions"),
-              value: own.filter(
-                (l) =>
-                  l.status === "live" && new Date(l.round_ends_at) > new Date(),
-              ).length,
+              value: live.filter((lot) => lot.seller_id === user.id).length,
               icon: Gavel,
               color: "teal",
             },
@@ -682,6 +689,7 @@ function HarborApp() {
           online={online}
           hasUnreadEvents={events.length > 0}
           onLogout={logout}
+          onRegisterCatch={() => setCatchForm({})}
           onRulesClick={() =>
             navigate(`${pagePath(role, "overview")}#auction-rules`)
           }

@@ -373,6 +373,8 @@ small {
   background: transparent;
   padding: 0;
   text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
   font-size: 0.9375rem;
   font-weight: 500;
   color: inherit;

@@ -1,4 +1,5 @@
-import React from "react";
+import React, { useEffect, useRef, useState } from "react";
+import { createCommissionSubmitter } from "../commission-settings.js";
 import { UserRound, Check } from "lucide-react";
 import { PageHeader, PageTitle } from "../components/ui/PageContainer.jsx";
 import { CardHeader } from "../components/ui/Card.jsx";
@@ -196,6 +197,17 @@ export function SettingsScreen({ user, onUser, run, busy = false }) {
           >
             {t("action_save_changes", "Save changes")}
           </Button>
+        </form>
+
+        <form className="panel form-panel" onSubmit={handlePassword}>
+          <CardHeader><div><h2>{t("password_heading", "Change password")}</h2><p>{t("password_help", "Other sessions will be signed out.")}</p></div></CardHeader>
+          <label>{t("password_current", "Current password")}<input name="current_password" type={showPasswords ? "text" : "password"} autoComplete="current-password" required maxLength={128} /></label>
+          <label>{t("password_new", "New password")}<input name="new_password" type={showPasswords ? "text" : "password"} autoComplete="new-password" required maxLength={128} /></label>
+          <label>{t("password_confirm", "Confirm new password")}<input name="confirm_password" type={showPasswords ? "text" : "password"} autoComplete="new-password" required maxLength={128} /></label>
+          <button type="button" className="btn secondary" onClick={() => setShowPasswords(!showPasswords)}>{showPasswords ? t("password_hide", "Hide passwords") : t("password_show", "Show passwords")}</button>
+          {passwordError && <p role="alert">{passwordError}</p>}
+          {passwordSuccess && <p role="status">{t("password_success", "Password changed.")}</p>}
+          <Button type="submit" variant="primary" disabled={busy}>{t("password_heading", "Change password")}</Button>
         </form>
       </div>
     </>

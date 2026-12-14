@@ -1,4 +1,6 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import { deadlineDate, deadlineDuration } from "../payment-deadline.js";
+import { PaymentMonitoringScreen } from "./PaymentMonitoringScreen.jsx";
 import { ArrowUpRight } from "lucide-react";
 import {
   PageHeader,
@@ -72,12 +74,24 @@ export function PaymentsScreen({ invoices = [], role = "seller", onOpen, onRefre
   );
   const pagination = usePagination(shown, 12);
 
+  const sum = (field) => invoices.reduce((total, invoice) => {
+    const [whole, fraction = ""] = String(invoice[field] ?? 0).split(".");
+    return total + BigInt(whole) * 100n + BigInt((fraction + "00").slice(0, 2));
+  }, 0n);
+  const overdue = invoices.filter((invoice) => invoice.payment_status === "Overdue");
+  const overdueCents = overdue.reduce((total, invoice) => {
+    const [whole, fraction = ""] = String(invoice.outstanding_balance ?? 0).split(".");
+    return total + BigInt(whole) * 100n + BigInt((fraction + "00").slice(0, 2));
+  }, 0n);
+  const formatCents = (cents) => `${(cents / 100n).toLocaleString("en-LK")}.${String(cents % 100n).padStart(2, "0")}`;
+  const formatAmount = (value) => formatCents((() => { const [whole, fraction = ""] = String(value ?? 0).split("."); return BigInt(whole) * 100n + BigInt((fraction + "00").slice(0, 2)); })());
+
   return (
     <>
       <PaymentMonitoringScreen role={role} />
       <PageHeader>
         <PageTitle>
-          {t("payments_title", "Payments")}
+          {title || t("payments_title", "Payments")}
         </PageTitle>
       </PageHeader>
 
@@ -86,15 +100,27 @@ export function PaymentsScreen({ invoices = [], role = "seller", onOpen, onRefre
         <Card variant="stat"><span className="muted">{t("phase5_overdue_count", "Overdue invoices")}</span><strong>{overdue.length}</strong></Card>
         <Card variant="stat">
           <span className="muted">{t("payments_stat_total_value", "Total invoice value")}</span>
-          <strong>LKR {money(totalFinalPrice)}</strong>
+          <strong>LKR {formatCents(sum("final_price"))}</strong>
+          <small>{t("payments_stat_total_value_sub", "Recorded auction sales")}</small>
         </Card>
         <Card variant="stat">
-          <span className="muted">{t("payments_stat_recorded", "Payments recorded")}</span>
-          <strong>LKR {money(totalPaidAmount)}</strong>
+          <span className="muted">{t("dashboard_commission", "Harbor commission")}</span>
+          <strong>LKR {formatCents(sum("commission"))}</strong>
+        </Card>
+        <Card variant="stat">
+          <span className="muted">{t("dashboard_net", "Seller net proceeds")}</span>
+          <strong>LKR {formatCents(sum("seller_net"))}</strong>
+        </Card>
+        <Card variant="stat">
+          <span className="muted">{t("dashboard_received", "Payments received from buyers")}</span>
+          <strong>LKR {formatCents(sum("paid_amount"))}</strong>
+          <small>{t("payments_stat_recorded", "Payments recorded")}</small>
+          <small>{t("payments_stat_recorded_sub", "Cash and bank references")}</small>
         </Card>
         <Card variant="stat">
           <span className="muted">{t("payments_stat_balance", "Outstanding balance")}</span>
-          <strong>LKR {money(totalBalance)}</strong>
+          <strong>LKR {formatCents(sum("outstanding_balance"))}</strong>
+          <small>{t("payments_stat_balance_sub", "Awaiting buyer payment")}</small>
         </Card>
       </div>
 

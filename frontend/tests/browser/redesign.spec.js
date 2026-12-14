@@ -58,6 +58,17 @@ for (const width of [320, 375, 768, 1440]) {
       for (const name of pages) {
         await navigate(page, name);
         await expect(page.locator("#main-content h1")).toBeVisible();
+        if (name === "Reports") {
+          const trends = page.getByRole("region", { name: "Monthly trends" });
+          await expect(trends.getByRole("listitem")).toHaveCount(24);
+          await trends.getByLabel("Reporting period").selectOption("12");
+          await expect(trends.getByRole("listitem")).toHaveCount(48);
+          await trends.getByLabel("Reporting period").selectOption("6");
+          await page.screenshot({
+            path: testInfo.outputPath(`admin-reports-${width}.png`),
+            fullPage: true,
+          });
+        }
         if (role === "buyer" && name === "Auctions") {
           await expect(page.locator(".lot-card").first()).toBeVisible();
           const samples = page.locator(".lot-sample-photo img");
